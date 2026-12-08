@@ -3,10 +3,9 @@
 
 #include <opencv2/opencv.hpp>
 
-struct Line{
+struct Line {
     cv::Point p1;
     cv::Point p2;
-    double realLength = 0;
 };
 
 #endif // LINE_H

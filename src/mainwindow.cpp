@@ -67,12 +67,11 @@ void MainWindow::updateView(){
     scene->setSceneRect(pix.rect());
 }
 
-void MainWindow::onOpenFile(){
+void MainWindow::onOpenFile() {
     QDialog dialog(this);
     dialog.setWindowTitle("Открыть");
 
     QVBoxLayout layout(&dialog);
-
     QLabel label("Введите путь к фото:");
     QLineEdit edit;
     QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -84,21 +83,20 @@ void MainWindow::onOpenFile(){
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
-    if (dialog.exec() == QDialog::Accepted){
-        session.loadImage(edit.text());
+    if (dialog.exec() == QDialog::Accepted) {
+        if (!session.loadImage(edit.text())) {
+            QMessageBox::warning(this, "Ошибка", "Не удалось загрузить изображение:\n" + edit.text());
+        }
+        updateView();
+        updateListWidget();
     }
-    this->updateView();
-    this->updateListWidget();
-
 }
 
-void MainWindow::onSaveFile(){
-
+void MainWindow::onSaveFile() {
     QDialog dialog(this);
     dialog.setWindowTitle("Сохранить");
 
     QVBoxLayout layout(&dialog);
-
     QLabel label1("Введите путь к папке:");
     QLineEdit edit1;
     QLabel label2("Введите имя файла:");
@@ -114,19 +112,20 @@ void MainWindow::onSaveFile(){
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
-    if (dialog.exec() == QDialog::Accepted){
-        session.saveImage(edit1.text(), edit2.text());
+    if (dialog.exec() == QDialog::Accepted) {
+        if (!session.saveImage(edit1.text(), edit2.text())) {
+            QMessageBox::warning(this, "Ошибка", "Не удалось сохранить изображение.");
+        }
+        updateView();
+        updateListWidget();
     }
-    this->updateView();
-    this->updateListWidget();
 }
 
-void MainWindow::onSaveSession(){
+void MainWindow::onSaveSession() {
     QDialog dialog(this);
     dialog.setWindowTitle("Сохранить сессию");
 
     QVBoxLayout layout(&dialog);
-
     QLabel label1("Введите путь к папке:");
     QLineEdit edit1;
     QLabel label2("Введите имя сессии:");
@@ -142,20 +141,18 @@ void MainWindow::onSaveSession(){
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
-    if (dialog.exec() == QDialog::Accepted){
-        session.saveSession(edit1.text(), edit2.text());
+    if (dialog.exec() == QDialog::Accepted) {
+        if (!session.saveSession(edit1.text(), edit2.text())) {
+            QMessageBox::warning(this, "Ошибка", "Не удалось сохранить сессию.");
+        }
     }
-    this->updateView();
-    this->updateListWidget();
-
 }
 
-void MainWindow::onLoadSession(){
+void MainWindow::onLoadSession() {
     QDialog dialog(this);
     dialog.setWindowTitle("Загрузить сессию");
 
     QVBoxLayout layout(&dialog);
-
     QLabel label("Введите путь к сессии:");
     QLineEdit edit;
     QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -167,11 +164,15 @@ void MainWindow::onLoadSession(){
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
-    if (dialog.exec() == QDialog::Accepted){
-        session.loadSession(edit.text());
+    if (dialog.exec() == QDialog::Accepted) {
+        if (session.loadSession(edit.text())) {
+            updateView();
+            updateListWidget();
+        } else {
+            QMessageBox::warning(this, "Ошибка",
+                                 "Не удалось загрузить сессию.\nПроверьте путь к JSON-файлу и наличие изображения.");
+        }
     }
-    this->updateView();
-    this->updateListWidget();
 }
 
 void MainWindow::setupUI()
@@ -183,7 +184,10 @@ void MainWindow::setupUI()
 
 void MainWindow::connectSignals()
 {
-    connect(graphicsView, &GraphicsView::calibrationDone, this, &MainWindow::onCalibrationDone);
+    connect(graphicsView, &GraphicsView::calibrationDone,
+            this, &MainWindow::onCalibrationDone);
+    connect(graphicsView, &GraphicsView::measurementCreated,
+            this, &MainWindow::onMeasurementCreated);
 }
 
 void MainWindow::onPan() { graphicsView->setMode(GraphicsView::Pan); }
@@ -201,7 +205,7 @@ void MainWindow::onDeleteLine(){
     int row = index.row();
 
     if (row != -1){
-        session.delLine(row);
+        session.delObject(row);
     }
 
     updateListWidget();
@@ -210,15 +214,38 @@ void MainWindow::onDeleteLine(){
 }
 
 void MainWindow::onSelectedLine(){
-    session.selectedLine(ui->listWidget->currentRow());
+    session.selectedObject(ui->listWidget->currentRow());
     session.renderImage();
     this->updateView();
 }
 
 void MainWindow::updateListWidget(){
     ui->listWidget->clear();
-    std::vector<QString> all = session.getLines();
+    std::vector<QString> all = session.getObjects();
     for (const auto& l : all){
         ui->listWidget->addItem(l);
+    }
+}
+
+void MainWindow::on_deleteAll_clicked()
+{
+    session.delAllObjects();
+    updateListWidget();
+    updateView();
+}
+
+void MainWindow::on_polygonMode_clicked()
+{
+    graphicsView->setMode(GraphicsView::Polygon);
+}
+
+void MainWindow::onMeasurementCreated(const QString& type, double value,
+                                      const QVector<QPointF>& points)
+{
+    if (type == "Polygon") {
+        session.addPolygon(points);   // value (пиксельная площадь) не нужен — Session считает сам
+        session.renderImage();
+        updateView();
+        updateListWidget();
     }
 }

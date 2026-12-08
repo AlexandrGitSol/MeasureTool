@@ -9,6 +9,7 @@ GraphicsView::GraphicsView(QWidget *parent)
     , tempPolygon(nullptr)
     , pixelsPerCm(0.0)
 {
+    setFocusPolicy(Qt::StrongFocus);
     setRenderHint(QPainter::SmoothPixmapTransform, true);
     setRenderHint(QPainter::Antialiasing, true);
     setDragMode(QGraphicsView::ScrollHandDrag);
@@ -37,37 +38,44 @@ void GraphicsView::setMode(Mode mode)
 void GraphicsView::mousePressEvent(QMouseEvent *event)
 {
     QPointF scenePos = mapToScene(event->pos());
+
     if (currentMode == Pan && event->button() == Qt::LeftButton) {
         QGraphicsView::mousePressEvent(event);
         return;
     }
+
     if (currentMode == Calibration) {
-        if (!isDrawing) {
+        if (!isDrawing && event->button() == Qt::LeftButton) {
             startPoint = scenePos;
             isDrawing = true;
         }
     }
     else if (currentMode == Line) {
-        if (!isDrawing) {
+        if (!isDrawing && event->button() == Qt::LeftButton) {
             startPoint = scenePos;
             isDrawing = true;
         }
     }
-    else if (currentMode == Polygon) {
+    else if (currentMode == Polygon && event->button() == Qt::LeftButton) {
         polygonPoints.append(scenePos);
-        // Рисуем временную ломаную
-        if (tempPolygon) delete tempPolygon;
+
+        // перерисовываем временную ломаную (замкнутую, если точек >= 3)
+        if (tempPolygon) {
+            scene()->removeItem(tempPolygon);
+            delete tempPolygon;
+            tempPolygon = nullptr;
+        }
         QPainterPath path;
         if (!polygonPoints.isEmpty()) {
             path.moveTo(polygonPoints.first());
             for (int i = 1; i < polygonPoints.size(); ++i)
                 path.lineTo(polygonPoints[i]);
+            if (polygonPoints.size() >= 3)
+                path.closeSubpath();
         }
         tempPolygon = scene()->addPath(path, QPen(Qt::blue, 2, Qt::DashLine));
     }
 }
-
-
 
 void GraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
@@ -77,92 +85,119 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     if (currentMode == Calibration && isDrawing) {
-        if (tempLine) delete tempLine;
-        tempLine = scene()->addLine(QLineF(startPoint, scenePos), QPen(Qt::red, 2, Qt::DashLine));
+        if (tempLine) {
+            scene()->removeItem(tempLine);
+            delete tempLine;
+        }
+        tempLine = scene()->addLine(QLineF(startPoint, scenePos),
+                                    QPen(Qt::red, 2, Qt::DashLine));
     }
     else if (currentMode == Line && isDrawing) {
-        if (tempLine) delete tempLine;
-        tempLine = scene()->addLine(QLineF(startPoint, scenePos), QPen(Qt::red, 2, Qt::DashLine));
+        if (tempLine) {
+            scene()->removeItem(tempLine);
+            delete tempLine;
+        }
+        tempLine = scene()->addLine(QLineF(startPoint, scenePos),
+                                    QPen(Qt::red, 2, Qt::DashLine));
     }
 }
 
 void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
     QPointF scenePos = mapToScene(event->pos());
+
     if (currentMode == Pan) {
         QGraphicsView::mouseReleaseEvent(event);
         return;
     }
+
     if (currentMode == Calibration && isDrawing) {
         isDrawing = false;
-        if (tempLine) delete tempLine;
-        tempLine = nullptr;
-        // Запрашиваем длину эталона
+        if (tempLine) {
+            scene()->removeItem(tempLine);
+            delete tempLine;
+            tempLine = nullptr;
+        }
+
         bool ok;
         double realLength = QInputDialog::getDouble(this, "Калибровка",
-                                                    "Введите реальную длину отрезка (в см):", 1.0, 0.0, 10000.0, 2, &ok);
+                                                    "Введите реальную длину отрезка (в см):",
+                                                    1.0, 0.0, 10000.0, 2, &ok);
         if (ok && realLength > 0) {
-            static_cast<MainWindow*>(this->parent()->parent())->session.addCalibration(startPoint, scenePos, realLength);
-            static_cast<MainWindow*>(this->parent()->parent())->session.renderImage();
-            static_cast<MainWindow*>(this->parent()->parent())->updateView();
-            static_cast<MainWindow*>(this->parent()->parent())->updateListWidget();
+            auto *mw = static_cast<MainWindow*>(this->parent()->parent());
+            mw->session.addCalibration(startPoint, scenePos, realLength);
+            mw->session.renderImage();
+            mw->updateView();
+            mw->updateListWidget();
         }
     }
     else if (currentMode == Line && isDrawing) {
         isDrawing = false;
-        if (tempLine) delete tempLine;
-        tempLine = nullptr;
-        double pixelLength = QLineF(startPoint, scenePos).length();
-        double realLength = (pixelsPerCm > 0) ? pixelLength / pixelsPerCm : 0.0;
+        if (tempLine) {
+            scene()->removeItem(tempLine);
+            delete tempLine;
+            tempLine = nullptr;
+        }
 
-        static_cast<MainWindow*>(this->parent()->parent())->session.addLine(startPoint, scenePos, realLength);
-        static_cast<MainWindow*>(this->parent()->parent())->session.renderImage();
-        static_cast<MainWindow*>(this->parent()->parent())->updateView();
-        static_cast<MainWindow*>(this->parent()->parent())->updateListWidget();
+        auto *mw = static_cast<MainWindow*>(this->parent()->parent());
+        mw->session.addLine(startPoint, scenePos);   // <-- без realLength
+        mw->session.renderImage();
+        mw->updateView();
+        mw->updateListWidget();
     }
-    // Для полигона завершение по двойному клику – см. mouseDoubleClickEvent
+    // Polygon завершается по Enter — см. keyPressEvent / finishPolygon
 }
 
-void GraphicsView::mouseDoubleClickEvent(QMouseEvent *event)
+void GraphicsView::keyPressEvent(QKeyEvent *event)
 {
-    if (currentMode == Polygon && polygonPoints.size() >= 3) {
-        // Замыкаем полигон
-        QPainterPath path;
-        path.moveTo(polygonPoints.first());
-        for (int i = 1; i < polygonPoints.size(); ++i)
-            path.lineTo(polygonPoints[i]);
-        path.closeSubpath();
-        // Вычисляем площадь
-        double areaPixels = 0.0;
-        int n = polygonPoints.size();
-        for (int i = 0; i < n; ++i) {
-            const QPointF &p1 = polygonPoints[i];
-            const QPointF &p2 = polygonPoints[(i+1)%n];
-            areaPixels += p1.x() * p2.y() - p2.x() * p1.y();
+    if (currentMode == Polygon) {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            finishPolygon();
+            event->accept();
+            return;
         }
-        areaPixels = std::abs(areaPixels) / 2.0;
-        double realArea = (pixelsPerCm > 0) ? areaPixels / (pixelsPerCm * pixelsPerCm) : 0.0;
-        // Рисуем полигон
-        QGraphicsPolygonItem *polyItem = scene()->addPolygon(QPolygonF(polygonPoints), QPen(Qt::blue, 2), QBrush(Qt::cyan, Qt::DiagCrossPattern));
-        measurementItems.append(polyItem);
-        QString text = QString("%1 кв.см").arg(realArea, 0, 'f', 2);
-        QGraphicsTextItem *textItem = scene()->addText(text);
-        // Центр масс
-        QPointF center(0,0);
-        for (const auto &p : polygonPoints) center += p;
-        center /= polygonPoints.size();
-        textItem->setPos(center);
-        measurementItems.append(textItem);
-        emit measurementCreated("Polygon", realArea, polygonPoints);
-        // Сброс полигона
-        if (tempPolygon) delete tempPolygon;
+        if (event->key() == Qt::Key_Escape) {
+            // отмена текущего полигона
+            if (tempPolygon) {
+                scene()->removeItem(tempPolygon);
+                delete tempPolygon;
+                tempPolygon = nullptr;
+            }
+            polygonPoints.clear();
+            event->accept();
+            return;
+        }
+    }
+    QGraphicsView::keyPressEvent(event);
+}
+
+void GraphicsView::finishPolygon()
+{
+    if (tempPolygon) {
+        scene()->removeItem(tempPolygon);
+        delete tempPolygon;
         tempPolygon = nullptr;
+    }
+
+    if (polygonPoints.size() < 3) {
         polygonPoints.clear();
-        setMode(currentMode); // сброс временной графики
+        return;
     }
-    else {
-        QGraphicsView::mouseDoubleClickEvent(event);
+
+    // пиксельная площадь (shoelace) — только для сигнала
+    double areaPix = 0.0;
+    int n = polygonPoints.size();
+    for (int i = 0; i < n; ++i) {
+        const QPointF &a = polygonPoints[i];
+        const QPointF &b = polygonPoints[(i + 1) % n];
+        areaPix += a.x() * b.y() - b.x() * a.y();
     }
+    areaPix = std::abs(areaPix) / 2.0;
+
+    emit measurementCreated("Polygon", areaPix, polygonPoints);
+
+    polygonPoints.clear();
+    isDrawing = false;
 }
 
 void GraphicsView::clearAllMeasurements()

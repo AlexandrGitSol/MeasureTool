@@ -98,7 +98,7 @@
       </rect>
      </property>
     </widget>
-    <widget class="QPushButton" name="pushButton_6">
+    <widget class="QPushButton" name="deleteAll">
      <property name="geometry">
       <rect>
        <x>150</x>
@@ -112,7 +112,7 @@
      </property>
     </widget>
    </widget>
-   <widget class="QPushButton" name="pushButton_5">
+   <widget class="QPushButton" name="polygonMode">
     <property name="geometry">
      <rect>
       <x>440</x>

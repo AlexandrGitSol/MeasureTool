@@ -13,6 +13,7 @@
 #include <QAction>
 #include <QDockWidget>
 #include <QListWidget>
+#include <QMessageBox>
 #include "Session.h"
 #include "GraphicsView.h"
 
@@ -47,6 +48,10 @@ private slots:
     void onCalibrationDone(double ppm);
     void onDeleteLine();
     void onSelectedLine();
+    void on_deleteAll_clicked();
+    void on_polygonMode_clicked();
+
+    void onMeasurementCreated(const QString& type, double value, const QVector<QPointF>& points);
 
 private:
     Ui::MainWindow *ui;

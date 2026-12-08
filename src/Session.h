@@ -2,6 +2,8 @@
 #define SESSION_H
 
 #include <QString>
+#include <QVector>
+#include <QDir>
 #include <vector>
 #include <opencv2/opencv.hpp>
 #include <QPoint>
@@ -11,29 +13,38 @@
 #include <sstream>
 #include "../libs/json.hpp"
 #include "Line.h"
+#include "Polygon.h"
+#include "Calibration.h"
 
 class Session{
     cv::Mat img;
     cv::Mat orig_img;
     QString path_to_img;
     std::vector<Line> lines;
-    Line calibration;
-    int selectedline = -1;
+    Calibration calibration;
+    std::vector<Polygon> polygons;
+    int selectedobject = -1;
 
 public:
     Session();
-    Session(QString path_);
-    bool loadSession(QString path_);
-    bool loadImage(QString path_);
-    void saveImage(QString path_, QString name_);
-    void saveSession(QString path_, QString name_);
-    void addLine(QPointF p1q, QPointF p2q, double rl);
+    Session(const QString& path_);
+    bool loadSession(const QString& path_);
+    bool loadImage(const QString& path_);
+    bool saveImage(const QString& path_, const QString& name_);
+    bool saveSession(const QString& path_, const QString& name_) const;
+    void addLine(QPointF p1q, QPointF p2q);
     void addCalibration(QPointF p1q, QPointF p2q, double rl);
     void renderImage();
-    void delLine(int ind);
-    void selectedLine(int ind);
-    std::vector<QString> getLines();
-    cv::Mat getMat();
+    void delObject(int ind);
+    void delAllObjects();
+    void addPolygon(const QVector<QPointF>& points);
+    void selectedObject(int ind);
+    std::vector<QString> getObjects() const;
+    cv::Mat getMat() const;
+
+    double pixelsPerCm() const;
+    double lineLengthCm(const Line& l) const;
+    double polygonAreaCm2(const Polygon& p) const;
 };
 
 

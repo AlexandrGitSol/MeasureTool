@@ -18,7 +18,6 @@ set(PROJECT_SOURCES
         src/mainwindow.cpp
         src/mainwindow.h
         src/mainwindow.ui
-        src/Line.cpp
         src/Session.cpp
         src/GraphicsView.cpp
         libs/json.hpp
@@ -30,10 +29,13 @@ if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
         ${PROJECT_SOURCES}
         src/Session.cpp
         src/Session.h
-        src/Line.cpp
+
         src/Line.h
         src/GraphicsView.cpp
         src/GraphicsView.h
+        src/Polygon.h
+
+        src/Calibration.h
     )
 # Define target properties for Android with Qt 6 as:
 #    set_property(TARGET MeasureTool APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
