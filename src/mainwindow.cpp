@@ -188,6 +188,10 @@ void MainWindow::connectSignals()
             this, &MainWindow::onCalibrationDone);
     connect(graphicsView, &GraphicsView::measurementCreated,
             this, &MainWindow::onMeasurementCreated);
+    connect(graphicsView, &GraphicsView::calibrationCreated,
+            this, &MainWindow::onCalibrationCreated);
+    connect(graphicsView, &GraphicsView::lineCreated,
+            this, &MainWindow::onLineCreated);
 }
 
 void MainWindow::onPan() { graphicsView->setMode(GraphicsView::Pan); }
@@ -248,4 +252,20 @@ void MainWindow::onMeasurementCreated(const QString& type, double value,
         updateView();
         updateListWidget();
     }
+}
+
+void MainWindow::onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength)
+{
+    session.addCalibration(p1, p2, realLength);
+    session.renderImage();
+    updateView();
+    updateListWidget();
+}
+
+void MainWindow::onLineCreated(const QPointF& p1, const QPointF& p2)
+{
+    session.addLine(p1, p2);
+    session.renderImage();
+    updateView();
+    updateListWidget();
 }

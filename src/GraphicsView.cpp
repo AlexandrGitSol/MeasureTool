@@ -1,5 +1,4 @@
 #include "GraphicsView.h"
-#include "mainwindow.h"
 
 GraphicsView::GraphicsView(QWidget *parent)
     : QGraphicsView(parent)
@@ -124,11 +123,7 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
                                                     "Введите реальную длину отрезка (в см):",
                                                     1.0, 0.0, 10000.0, 2, &ok);
         if (ok && realLength > 0) {
-            auto *mw = static_cast<MainWindow*>(this->parent()->parent());
-            mw->session.addCalibration(startPoint, scenePos, realLength);
-            mw->session.renderImage();
-            mw->updateView();
-            mw->updateListWidget();
+            emit calibrationCreated(startPoint, scenePos, realLength);
         }
     }
     else if (currentMode == Line && isDrawing) {
@@ -139,11 +134,7 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
             tempLine = nullptr;
         }
 
-        auto *mw = static_cast<MainWindow*>(this->parent()->parent());
-        mw->session.addLine(startPoint, scenePos);   // <-- без realLength
-        mw->session.renderImage();
-        mw->updateView();
-        mw->updateListWidget();
+        emit lineCreated(startPoint, scenePos);
     }
     // Polygon завершается по Enter — см. keyPressEvent / finishPolygon
 }

@@ -30,7 +30,6 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    Session session;
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
 
@@ -50,10 +49,14 @@ private slots:
     void onSelectedLine();
     void on_deleteAll_clicked();
     void on_polygonMode_clicked();
-
     void onMeasurementCreated(const QString& type, double value, const QVector<QPointF>& points);
 
+    void onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
+    void onLineCreated(const QPointF& p1, const QPointF& p2);
+
 private:
+    Session session;
+
     Ui::MainWindow *ui;
     GraphicsView *graphicsView;
     double currentPixelsPerCm;

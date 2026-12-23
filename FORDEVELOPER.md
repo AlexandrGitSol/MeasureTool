@@ -87,27 +87,23 @@ Qt Widgets + OpenCV. Пользователь загружает фото, ка�
 
 Если будете развивать проект — стоит закрыть:
 
-1. GraphicsView напрямую лезет в MainWindow через parent()->parent() для линий и калибровки. Это плохо: GraphicsView должен только эмитить сигналы, MainWindow — решать, что делать. Для полигонов уже сделано через measurementCreated, приведите остальное к тому же виду.
+1. MainWindow::updateView делает scene->clear() — это удаляет и временные фигуры GraphicsView (tempLine, tempPolygon). Если updateView вызовется во время рисования — double-free. Правильно: держать QGraphicsPixmapItem как член MainWindow и обновлять только его pixmap.
 
-2. MainWindow::session — публичное поле. Сделайте private.
+2. Auto-connect имена (on_pushButton_6_clicked, on_deleteAll_clicked) ломаются молча при переименовании кнопки в Designer. Переименуйте кнопки в осмысленные (btnDeleteAll, btnPolygon) и используйте явные connect.
 
-3. MainWindow::updateView делает scene->clear() — это удаляет и временные фигуры GraphicsView (tempLine, tempPolygon). Если updateView вызовется во время рисования — double-free. Правильно: держать QGraphicsPixmapItem как член MainWindow и обновлять только его pixmap.
+3. QSS-стили захардкожены в main.cpp. Вынесите в ресурс через .qrc.
 
-4. Auto-connect имена (on_pushButton_6_clicked, on_deleteAll_clicked) ломаются молча при переименовании кнопки в Designer. Переименуйте кнопки в осмысленные (btnDeleteAll, btnPolygon) и используйте явные connect.
+4. Session::Session() с захардкоженным путём /home/alexandr/Images/... — крэшнется у любого другого пользователя. Уберите дефолтный конструктор или сделайте пустым.
 
-5. QSS-стили захардкожены в main.cpp. Вынесите в ресурс через .qrc.
+5. GraphicsView::clearAllMeasurements и undoLastMeasurement — мёртвый код, никто не вызывает. Либо подключите к кнопкам, либо удалите.
 
-6. Session::Session() с захардкоженным путём /home/alexandr/Images/... — крэшнется у любого другого пользователя. Уберите дефолтный конструктор или сделайте пустым.
+6. CMakeLists.txt: PROJECT_SOURCES не содержит Polygon.cpp и Calibration.h — они только в Qt6-ветке. Для Qt5-сборки упадёт. Сведите к единому списку.
 
-7. GraphicsView::clearAllMeasurements и undoLastMeasurement — мёртвый код, никто не вызывает. Либо подключите к кнопкам, либо удалите.
+7. libs/json.hpp не нужно перечислять в PROJECT_SOURCES — header-only, подхватывается через include.
 
-8. CMakeLists.txt: PROJECT_SOURCES не содержит Polygon.cpp и Calibration.h — они только в Qt6-ветке. Для Qt5-сборки упадёт. Сведите к единому списку.
+8. Четыре диалога (onOpenFile / onSaveFile / onSaveSession / onLoadSession) — копипаста по 20 строк. Вынесите в хелпер.
 
-9. libs/json.hpp не нужно перечислять в PROJECT_SOURCES — header-only, подхватывается через include.
-
-10. Четыре диалога (onOpenFile / onSaveFile / onSaveSession / onLoadSession) — копипаста по 20 строк. Вынесите в хелпер.
-
-11. QFileDialog вместо QLineEdit для путей — стандартный UX, одна строка кода.
+9. QFileDialog вместо QLineEdit для путей — стандартный UX, одна строка кода.
 
 ## Полезные ссылки
 

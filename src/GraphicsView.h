@@ -31,6 +31,9 @@ signals:
     void measurementCreated(const QString& type, double value, const QVector<QPointF>& points);
     void lineMeasured(double lengthCm);         // когда измерили линию
 
+    void calibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
+    void lineCreated(const QPointF& p1, const QPointF& p2);
+
 protected:
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
