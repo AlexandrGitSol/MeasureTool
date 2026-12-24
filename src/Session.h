@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVector>
 #include <QDir>
+#include <QFileDialog>
 #include <vector>
 #include <opencv2/opencv.hpp>
 #include <QPoint>
@@ -11,6 +12,7 @@
 #include <iomanip>
 #include <cmath>
 #include <sstream>
+#include <QFileInfo>
 #include "../libs/json.hpp"
 #include "Line.h"
 #include "Polygon.h"
@@ -28,10 +30,10 @@ class Session{
 public:
     Session();
     Session(const QString& path_);
-    bool loadSession(const QString& path_);
-    bool loadImage(const QString& path_);
-    bool saveImage(const QString& path_, const QString& name_);
-    bool saveSession(const QString& path_, const QString& name_) const;
+    bool loadImage(const QString& fullPath);
+    bool saveImage(const QString& fullPath);
+    bool loadSession(const QString& fullPath);
+    bool saveSession(const QString& fullPath) const;
     void addLine(QPointF p1q, QPointF p2q);
     void addCalibration(QPointF p1q, QPointF p2q, double rl);
     void renderImage();

@@ -14,6 +14,8 @@
 #include <QDockWidget>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QFileInfo>
+#include <QSettings>
 #include "Session.h"
 #include "GraphicsView.h"
 
@@ -56,11 +58,14 @@ private slots:
 
 private:
     Session session;
-
     Ui::MainWindow *ui;
     GraphicsView *graphicsView;
     double currentPixelsPerCm;
     void setupUI();
     void connectSignals();
+
+    // + хелперы для запоминания последней папки
+    QString lastDir() const;
+    void saveLastDir(const QString& fullPath);
 };
 #endif // MAINWINDOW_H

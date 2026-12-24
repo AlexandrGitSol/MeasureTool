@@ -31,7 +31,6 @@ MainWindow::MainWindow(QWidget *parent)
     , currentPixelsPerCm(0.0)
 {
     ui->setupUi(this);
-    // Получаем указатель на продвинутый GraphicsView
     graphicsView = ui->graphicsView;
     setupUI();
     connectSignals();
@@ -60,119 +59,114 @@ MainWindow::~MainWindow()
 }
 
 void MainWindow::updateView(){
-    QImage imgout = cvMatToQImage(session.getMat()); // 3. Конвертировать в QImage
-    QPixmap pix = QPixmap::fromImage(imgout);        // 4. Конвертировать в QPixmap
+    QImage imgout = cvMatToQImage(session.getMat());
+    QPixmap pix = QPixmap::fromImage(imgout);
     scene->clear();
-    QGraphicsPixmapItem* item = scene->addPixmap(pix); // 5. Добавить на сцену (сразу возвращает указатель)
+    QGraphicsPixmapItem* item = scene->addPixmap(pix);
     scene->setSceneRect(pix.rect());
 }
 
 void MainWindow::onOpenFile() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Открыть");
+    QString path = QFileDialog::getOpenFileName(
+        this,
+        "Открыть изображение",
+        lastDir(),                                                     // + стартуем с последней папки
+        "Изображения (*.png *.jpg *.jpeg *.bmp);;Все файлы (*)"
+        );
+    if (path.isEmpty()) return;
 
-    QVBoxLayout layout(&dialog);
-    QLabel label("Введите путь к фото:");
-    QLineEdit edit;
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    saveLastDir(path);                                                 // + запомнили, где были
 
-    layout.addWidget(&label);
-    layout.addWidget(&edit);
-    layout.addWidget(&buttons);
-
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() == QDialog::Accepted) {
-        if (!session.loadImage(edit.text())) {
-            QMessageBox::warning(this, "Ошибка", "Не удалось загрузить изображение:\n" + edit.text());
-        }
-        updateView();
-        updateListWidget();
+    if (!session.loadImage(path)) {
+        QMessageBox::warning(this, "Ошибка",
+                             "Не удалось загрузить изображение:\n" + path);
+        return;
     }
+    updateView();
+    updateListWidget();
 }
 
 void MainWindow::onSaveFile() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Сохранить");
+    QString selectedFilter;
+    QString startPath = QDir(lastDir()).filePath("result.jpg");        // + предлагаем имя в последней папке
+    QString path = QFileDialog::getSaveFileName(
+        this,
+        "Сохранить изображение",
+        startPath,
+        "JPEG (*.jpg *.jpeg);;PNG (*.png);;BMP (*.bmp)",
+        &selectedFilter
+        );
+    if (path.isEmpty()) return;
 
-    QVBoxLayout layout(&dialog);
-    QLabel label1("Введите путь к папке:");
-    QLineEdit edit1;
-    QLabel label2("Введите имя файла:");
-    QLineEdit edit2;
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-
-    layout.addWidget(&label1);
-    layout.addWidget(&edit1);
-    layout.addWidget(&label2);
-    layout.addWidget(&edit2);
-    layout.addWidget(&buttons);
-
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() == QDialog::Accepted) {
-        if (!session.saveImage(edit1.text(), edit2.text())) {
-            QMessageBox::warning(this, "Ошибка", "Не удалось сохранить изображение.");
-        }
-        updateView();
-        updateListWidget();
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix != "jpg" && suffix != "jpeg" && suffix != "png" && suffix != "bmp") {
+        if (selectedFilter.contains("PNG"))       path += ".png";
+        else if (selectedFilter.contains("BMP"))  path += ".bmp";
+        else                                      path += ".jpg";
     }
+
+    saveLastDir(path);                                                 // + запомнили папку
+
+    if (!session.saveImage(path)) {
+        QMessageBox::warning(this, "Ошибка",
+                             "Не удалось сохранить изображение:\n" + path);
+        return;
+    }
+    updateView();
+    updateListWidget();
 }
 
 void MainWindow::onSaveSession() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Сохранить сессию");
+    QString startPath = QDir(lastDir()).filePath("session.json");      // + предлагаем имя в последней папке
+    QString path = QFileDialog::getSaveFileName(
+        this,
+        "Сохранить сессию",
+        startPath,
+        "JSON (*.json);;Все файлы (*)"
+        );
+    if (path.isEmpty()) return;
 
-    QVBoxLayout layout(&dialog);
-    QLabel label1("Введите путь к папке:");
-    QLineEdit edit1;
-    QLabel label2("Введите имя сессии:");
-    QLineEdit edit2;
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    if (QFileInfo(path).suffix().toLower() != "json")
+        path += ".json";
 
-    layout.addWidget(&label1);
-    layout.addWidget(&edit1);
-    layout.addWidget(&label2);
-    layout.addWidget(&edit2);
-    layout.addWidget(&buttons);
+    saveLastDir(path);                                                 // + запомнили папку
 
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() == QDialog::Accepted) {
-        if (!session.saveSession(edit1.text(), edit2.text())) {
-            QMessageBox::warning(this, "Ошибка", "Не удалось сохранить сессию.");
-        }
+    if (!session.saveSession(path)) {
+        QMessageBox::warning(this, "Ошибка",
+                             "Не удалось сохранить сессию:\n" + path);
     }
 }
 
 void MainWindow::onLoadSession() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Загрузить сессию");
+    QString path = QFileDialog::getOpenFileName(
+        this,
+        "Загрузить сессию",
+        lastDir(),                                                     // + стартуем с последней папки
+        "JSON (*.json);;Все файлы (*)"
+        );
+    if (path.isEmpty()) return;
 
-    QVBoxLayout layout(&dialog);
-    QLabel label("Введите путь к сессии:");
-    QLineEdit edit;
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    saveLastDir(path);                                                 // + запомнили, где были
 
-    layout.addWidget(&label);
-    layout.addWidget(&edit);
-    layout.addWidget(&buttons);
-
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() == QDialog::Accepted) {
-        if (session.loadSession(edit.text())) {
-            updateView();
-            updateListWidget();
-        } else {
-            QMessageBox::warning(this, "Ошибка",
-                                 "Не удалось загрузить сессию.\nПроверьте путь к JSON-файлу и наличие изображения.");
-        }
+    if (!session.loadSession(path)) {
+        QMessageBox::warning(this, "Ошибка",
+                             "Не удалось загрузить сессию.\n"
+                             "Проверьте, что JSON корректен, а изображение по пути из него доступно.");
+        return;
     }
+    updateView();
+    updateListWidget();
+}
+
+QString MainWindow::lastDir() const {
+    QSettings settings;
+    return settings.value("paths/lastDir", QDir::homePath()).toString();
+}
+
+void MainWindow::saveLastDir(const QString& fullPath) {
+    if (fullPath.isEmpty()) return;
+    QSettings settings;
+    settings.setValue("paths/lastDir", QFileInfo(fullPath).absolutePath());
 }
 
 void MainWindow::setupUI()

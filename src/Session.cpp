@@ -14,9 +14,12 @@ Session::Session(const QString& path_) : path_to_img(path_){
 
 }
 
-bool Session::loadImage(const QString& path_) {
-    cv::Mat loaded = cv::imread(path_.toStdString());
-    if (loaded.empty()) return false;
+bool Session::loadImage(const QString& fullPath) {
+    if (fullPath.isEmpty()) return false;                              // + пустой путь
+    if (!QFileInfo::exists(fullPath)) return false;                    // + файла нет
+
+    cv::Mat loaded = cv::imread(fullPath.toStdString());
+    if (loaded.empty()) return false;                                  // + не читается / не картинка
 
     // Полный сброс состояния сессии
     lines.clear();
@@ -24,7 +27,7 @@ bool Session::loadImage(const QString& path_) {
     calibration = Calibration{};
     selectedobject = -1;
 
-    path_to_img = path_;
+    path_to_img = fullPath;
     img = std::move(loaded);
     if (std::min(img.cols, img.rows) < 1000)
         cv::resize(img, img, cv::Size(img.cols * 2, img.rows * 2));
@@ -32,29 +35,41 @@ bool Session::loadImage(const QString& path_) {
     return true;
 }
 
-bool Session::saveImage(const QString& path_, const QString& name_) {
-    if (img.empty()) return false;
+bool Session::saveImage(const QString& fullPath) {
+    if (fullPath.isEmpty()) return false;                              // + пустой путь
+    if (img.empty()) return false;                                     // + нечего сохранять
+    if (!QFileInfo(fullPath).dir().exists()) return false;             // + папки нет
 
     selectedobject = -1;
     renderImage();
 
-    QString fullPath = QDir(path_).filePath(name_ + ".jpg");
-    bool ok = cv::imwrite(fullPath.toStdString(), img);
-    return ok;
+    try {                                                              // + imwrite может бросить cv::Exception
+        return cv::imwrite(fullPath.toStdString(), img);
+    } catch (const cv::Exception &) {
+        return false;
+    }
 }
 
-bool Session::loadSession(const QString& path_) {
+bool Session::loadSession(const QString& fullPath) {
+    if (fullPath.isEmpty()) return false;                              // + пустой путь
+    if (!QFileInfo::exists(fullPath)) return false;                    // + файла нет
+
     nlohmann::json jo;
     try {
-        std::ifstream file(path_.toStdString());
+        std::ifstream file(fullPath.toStdString());
         if (!file.is_open()) return false;
         file >> jo;
     } catch (const std::exception &) {
         return false;   // битый JSON
     }
 
+    if (!jo.is_object()) return false;                                 // + не тот JSON (массив/число/строка)
+
     // Загружаем картинку; без неё сессия бессмысленна
     QString newPathToImg = QString::fromStdString(jo.value("path_to_image", std::string{}));
+    if (newPathToImg.isEmpty()) return false;                          // + в JSON нет пути к картинке
+    if (!QFileInfo::exists(newPathToImg)) return false;                // + картинка не найдена (перенос на другую машину)
+
     cv::Mat loaded = cv::imread(newPathToImg.toStdString());
     if (loaded.empty()) return false;
 
@@ -106,7 +121,10 @@ bool Session::loadSession(const QString& path_) {
     return true;
 }
 
-bool Session::saveSession(const QString& path_, const QString& name_) const {
+bool Session::saveSession(const QString& fullPath) const {
+    if (fullPath.isEmpty()) return false;                              // + пустой путь
+    if (!QFileInfo(fullPath).dir().exists()) return false;             // + папки нет
+
     nlohmann::json jo;
     jo["path_to_image"] = path_to_img.toStdString();
 
@@ -135,8 +153,7 @@ bool Session::saveSession(const QString& path_, const QString& name_) const {
         jo["polygons"].push_back(p);
     }
 
-    QString fullPath = QDir(path_).filePath(name_ + ".json");
-    std::ofstream file(fullPath.toStdString());
+    std::ofstream file(fullPath.toStdString());                        // изменено: без QDir::filePath
     if (!file.is_open()) return false;
     file << jo.dump(4);
     return file.good();
