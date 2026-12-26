@@ -20,7 +20,8 @@ void GraphicsView::setMode(Mode mode)
 {
     currentMode = mode;
     isDrawing = false;
-    // В режиме Pan включаем перетаскивание рукой
+    isPanning = false;                                    // + сброс pan при смене режима
+
     if (mode == Pan) {
         setDragMode(QGraphicsView::ScrollHandDrag);
         setCursor(Qt::OpenHandCursor);
@@ -28,7 +29,6 @@ void GraphicsView::setMode(Mode mode)
         setDragMode(QGraphicsView::NoDrag);
         setCursor(Qt::CrossCursor);
     }
-    // Очищаем временные фигуры
     if (tempLine) { delete tempLine; tempLine = nullptr; }
     if (tempPolygon) { delete tempPolygon; tempPolygon = nullptr; }
     polygonPoints.clear();
@@ -37,6 +37,15 @@ void GraphicsView::setMode(Mode mode)
 void GraphicsView::mousePressEvent(QMouseEvent *event)
 {
     QPointF scenePos = mapToScene(event->pos());
+
+    // + средняя кнопка — pan в любом режиме
+    if (event->button() == Qt::MiddleButton) {
+        isPanning = true;
+        panStartPos = event->pos();
+        setCursor(Qt::ClosedHandCursor);
+        event->accept();
+        return;
+    }
 
     if (currentMode == Pan && event->button() == Qt::LeftButton) {
         QGraphicsView::mousePressEvent(event);
@@ -58,7 +67,6 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
     else if (currentMode == Polygon && event->button() == Qt::LeftButton) {
         polygonPoints.append(scenePos);
 
-        // перерисовываем временную ломаную (замкнутую, если точек >= 3)
         if (tempPolygon) {
             scene()->removeItem(tempPolygon);
             delete tempPolygon;
@@ -78,6 +86,16 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
 
 void GraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
+    // + pan средней кнопкой — двигаем scroll bars
+    if (isPanning) {
+        QPoint delta = event->pos() - panStartPos;
+        panStartPos = event->pos();
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value() - delta.x());
+        verticalScrollBar()->setValue(verticalScrollBar()->value() - delta.y());
+        event->accept();
+        return;
+    }
+
     QPointF scenePos = mapToScene(event->pos());
     if (currentMode == Pan) {
         QGraphicsView::mouseMoveEvent(event);
@@ -103,6 +121,14 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
 
 void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
+    // + завершение pan средней кнопкой
+    if (event->button() == Qt::MiddleButton && isPanning) {
+        isPanning = false;
+        setCursor(currentMode == Pan ? Qt::OpenHandCursor : Qt::CrossCursor);
+        event->accept();
+        return;
+    }
+
     QPointF scenePos = mapToScene(event->pos());
 
     if (currentMode == Pan) {
@@ -136,7 +162,6 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
 
         emit lineCreated(startPoint, scenePos);
     }
-    // Polygon завершается по Enter — см. keyPressEvent / finishPolygon
 }
 
 void GraphicsView::keyPressEvent(QKeyEvent *event)

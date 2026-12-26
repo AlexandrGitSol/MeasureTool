@@ -52,6 +52,9 @@ private:
     QGraphicsPathItem *tempPolygon;
     QVector<QGraphicsItem*> measurementItems; // для undo/clear
     double pixelsPerCm; // установленная калибровка
+
+    bool isPanning = false; //Перемещение на колесико мыши
+    QPoint panStartPos;
 };
 
 #endif // GRAPHICSVIEW_H

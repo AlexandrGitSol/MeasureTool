@@ -112,7 +112,7 @@
   <widget class="QStatusBar" name="statusbar"/>
   <action name="action">
    <property name="text">
-    <string>Открыть файл</string>
+    <string>Открыть изображение</string>
    </property>
   </action>
   <action name="action_2">
@@ -127,7 +127,7 @@
   </action>
   <action name="action_4">
    <property name="text">
-    <string>Сохранить файл</string>
+    <string>Сохранить изображение</string>
    </property>
   </action>
  </widget>
