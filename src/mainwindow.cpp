@@ -31,10 +31,10 @@ MainWindow::MainWindow(QWidget *parent)
     , currentPixelsPerCm(0.0)
 {
     ui->setupUi(this);
+    setWindowTitle("Measure Tool");
     graphicsView = ui->graphicsView;
     setupUI();
     connectSignals();
-
 
     scene = new QGraphicsScene(this);
     ui->graphicsView->setScene(scene);

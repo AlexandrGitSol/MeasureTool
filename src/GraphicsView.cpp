@@ -1,4 +1,6 @@
 #include "GraphicsView.h"
+#include <QPainterPath>
+#include <QImage>
 
 GraphicsView::GraphicsView(QWidget *parent)
     : QGraphicsView(parent)
@@ -13,9 +15,6 @@ GraphicsView::GraphicsView(QWidget *parent)
     setRenderHint(QPainter::Antialiasing, true);
     setDragMode(QGraphicsView::ScrollHandDrag);
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
-    setRenderHint(QPainter::Antialiasing);
-
-    // + нужен, чтобы mouseMoveEvent приходил без зажатой кнопки (кликовый режим)
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
 }
@@ -24,7 +23,8 @@ void GraphicsView::setMode(Mode mode)
 {
     currentMode = mode;
     isDrawing = false;
-    isPanning = false;                                    // + сброс pan при смене режима
+    isPanning = false;
+    hideLens();
 
     if (mode == Pan) {
         setDragMode(QGraphicsView::ScrollHandDrag);
@@ -42,7 +42,6 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
 {
     QPointF scenePos = mapToScene(event->pos());
 
-    // средняя кнопка — pan в любом режиме
     if (event->button() == Qt::MiddleButton) {
         isPanning = true;
         panStartPos = event->pos();
@@ -60,10 +59,8 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
         if (!isDrawing) {
             startPoint = scenePos;
             isDrawing = true;
-
             QColor c(0, 50, 200, 178);
-            tempLine = scene()->addLine(QLineF(startPoint, startPoint),
-                                        QPen(c, 2));
+            tempLine = scene()->addLine(QLineF(startPoint, startPoint), QPen(c, 2));
         } else {
             isDrawing = false;
             if (tempLine) {
@@ -71,6 +68,7 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
                 delete tempLine;
                 tempLine = nullptr;
             }
+            hideLens();
 
             bool ok;
             double realLength = QInputDialog::getDouble(this, "Калибровка",
@@ -85,10 +83,8 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
         if (!isDrawing) {
             startPoint = scenePos;
             isDrawing = true;
-
             QColor c(0, 200, 0, 178);
-            tempLine = scene()->addLine(QLineF(startPoint, startPoint),
-                                        QPen(c, 2));
+            tempLine = scene()->addLine(QLineF(startPoint, startPoint), QPen(c, 2));
         } else {
             isDrawing = false;
             if (tempLine) {
@@ -96,12 +92,11 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
                 delete tempLine;
                 tempLine = nullptr;
             }
-
+            hideLens();
             emit lineCreated(startPoint, scenePos);
         }
     }
     else if (currentMode == Polygon && event->button() == Qt::LeftButton) {
-        // + клик добавляет фиксированную вершину и обновляет предпросмотр
         polygonPoints.append(scenePos);
         updateTempPolygon(scenePos);
     }
@@ -128,15 +123,47 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
     if ((currentMode == Calibration || currentMode == Line) && isDrawing && tempLine) {
         tempLine->setLine(QLineF(startPoint, scenePos));
     }
-    // + полигон: тянем последнее звено и замыкание за курсором
     if (currentMode == Polygon && !polygonPoints.isEmpty()) {
         updateTempPolygon(scenePos);
     }
+
+    const bool needMagnifier =
+        ((currentMode == Calibration || currentMode == Line) && isDrawing) ||
+        (currentMode == Polygon && !polygonPoints.isEmpty());
+
+    bool wasVisible = m_lensVisible;
+
+    if (needMagnifier) {
+        const int lensSize = 100;
+        const int screenGrab = 50;                 // 2× увеличение относительно того, что видит юзер
+        double zoom = transform().m11();
+        if (zoom <= 0) zoom = 1.0;
+        double grabScene = screenGrab / zoom;
+
+        QRectF sourceRect(scenePos.x() - grabScene / 2.0,
+                          scenePos.y() - grabScene / 2.0,
+                          grabScene, grabScene);
+
+        QImage img(lensSize, lensSize, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::white);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        scene()->render(&p, QRectF(0, 0, lensSize, lensSize), sourceRect);
+        p.end();
+
+        m_lensSource = QPixmap::fromImage(img);
+        m_lensPos = event->pos();
+        m_lensVisible = true;
+    } else {
+        m_lensVisible = false;
+    }
+
+    if (m_lensVisible || wasVisible)
+        viewport()->update();
 }
 
 void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
-    // завершение pan средней кнопкой
     if (event->button() == Qt::MiddleButton && isPanning) {
         isPanning = false;
         setCursor(currentMode == Pan ? Qt::OpenHandCursor : Qt::CrossCursor);
@@ -144,16 +171,13 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
-    // в режиме Pan — обычная обработка drag
     if (currentMode == Pan) {
         QGraphicsView::mouseReleaseEvent(event);
     }
-    // Line / Calibration / Polygon завершаются кликом (см. mousePressEvent / keyPressEvent)
 }
 
 void GraphicsView::keyPressEvent(QKeyEvent *event)
 {
-    // + Esc отменяет текущую линию/калибровку
     if ((currentMode == Calibration || currentMode == Line) && isDrawing) {
         if (event->key() == Qt::Key_Escape) {
             if (tempLine) {
@@ -162,6 +186,7 @@ void GraphicsView::keyPressEvent(QKeyEvent *event)
                 tempLine = nullptr;
             }
             isDrawing = false;
+            hideLens();
             event->accept();
             return;
         }
@@ -180,6 +205,7 @@ void GraphicsView::keyPressEvent(QKeyEvent *event)
                 tempPolygon = nullptr;
             }
             polygonPoints.clear();
+            hideLens();
             event->accept();
             return;
         }
@@ -194,13 +220,13 @@ void GraphicsView::finishPolygon()
         delete tempPolygon;
         tempPolygon = nullptr;
     }
+    hideLens();
 
     if (polygonPoints.size() < 3) {
         polygonPoints.clear();
         return;
     }
 
-    // пиксельная площадь (shoelace) — только для сигнала
     double areaPix = 0.0;
     int n = polygonPoints.size();
     for (int i = 0; i < n; ++i) {
@@ -230,8 +256,6 @@ void GraphicsView::updateTempPolygon(const QPointF &cursor)
     if (tempPolygon) {
         tempPolygon->setPath(path);
     } else {
-        // + контур как у готового полигона (синий), 30% прозрачности;
-        //   заливка ~10% — меньше, чем 20% у готового
         QPen pen(QColor(0, 100, 255, 178), 2);
         QBrush brush(QColor(0, 100, 255, 25));
         tempPolygon = scene()->addPath(path, pen, brush);
@@ -257,10 +281,8 @@ void GraphicsView::undoLastMeasurement()
 
 void GraphicsView::wheelEvent(QWheelEvent *event)
 {
-    // Точка привязки под курсором
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
 
-    // Коэффициент масштабирования
     double scaleFactor = 1.15;
 
     if (event->angleDelta().y() > 0)
@@ -269,4 +291,57 @@ void GraphicsView::wheelEvent(QWheelEvent *event)
         scale(1.0 / scaleFactor, 1.0 / scaleFactor);
 
     event->accept();
+}
+
+void GraphicsView::hideLens()
+{
+    if (m_lensVisible) {
+        m_lensVisible = false;
+        viewport()->update();
+    }
+}
+
+void GraphicsView::drawForeground(QPainter *painter, const QRectF &rect)
+{
+    QGraphicsView::drawForeground(painter, rect);
+
+    if (!m_lensVisible || m_lensSource.isNull()) return;
+
+    painter->save();
+    painter->resetTransform();   // теперь painter рисует в координатах viewport
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+    const int size = 100;
+    const int offset = 15;
+    const QRect vp = viewport()->rect();
+
+    // предпочтительно справа-сверху от курсора
+    qreal x = m_lensPos.x() + offset;
+    qreal y = m_lensPos.y() - size - offset;
+
+    // если не влезает справа — переносим влево
+    if (x + size > vp.width())
+        x = m_lensPos.x() - size - offset;
+
+    // если не влезает сверху — переносим вниз
+    if (y < 0)
+        y = m_lensPos.y() + offset;
+
+    // финальный clamp: всегда влезает целиком
+    if (x + size > vp.width())  x = vp.width() - size;
+    if (x < 0)                  x = 0;
+    if (y + size > vp.height()) y = vp.height() - size;
+    if (y < 0)                  y = 0;
+
+    QRectF target(x, y, size, size);
+
+    QPainterPath path;
+    path.addRoundedRect(target, 8, 8);
+
+    painter->setClipPath(path);
+    painter->fillRect(target, Qt::white);
+    painter->drawPixmap(target, m_lensSource, m_lensSource.rect());
+
+    painter->restore();
 }

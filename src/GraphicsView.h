@@ -11,9 +11,8 @@
 #include <QPen>
 #include <QInputDialog>
 #include <QScrollBar>
-
-
-class MainWindow;
+#include <QPixmap>
+#include <QPainter>
 
 class GraphicsView : public QGraphicsView
 {
@@ -29,8 +28,7 @@ public:
 signals:
     void calibrationDone(double pixelsPerCm);
     void measurementCreated(const QString& type, double value, const QVector<QPointF>& points);
-    void lineMeasured(double lengthCm);         // когда измерили линию
-
+    void lineMeasured(double lengthCm);
     void calibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
     void lineCreated(const QPointF& p1, const QPointF& p2);
 
@@ -40,10 +38,12 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void drawForeground(QPainter *painter, const QRectF &rect) override;
 
 private:
     void finishPolygon();
     void updateTempPolygon(const QPointF &cursor);
+    void hideLens();
 
     Mode currentMode;
     bool isDrawing;
@@ -51,11 +51,15 @@ private:
     QVector<QPointF> polygonPoints;
     QGraphicsLineItem *tempLine;
     QGraphicsPathItem *tempPolygon;
-    QVector<QGraphicsItem*> measurementItems; // для undo/clear
-    double pixelsPerCm; // установленная калибровка
+    QVector<QGraphicsItem*> measurementItems;
+    double pixelsPerCm;
 
-    bool isPanning = false; //Перемещение на колесико мыши
+    bool isPanning = false;
     QPoint panStartPos;
+
+    QPixmap m_lensSource;
+    QPoint m_lensPos;
+    bool m_lensVisible = false;
 };
 
 #endif // GRAPHICSVIEW_H
