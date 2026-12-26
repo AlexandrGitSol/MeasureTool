@@ -14,6 +14,10 @@ GraphicsView::GraphicsView(QWidget *parent)
     setDragMode(QGraphicsView::ScrollHandDrag);
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     setRenderHint(QPainter::Antialiasing);
+
+    // + нужен, чтобы mouseMoveEvent приходил без зажатой кнопки (кликовый режим)
+    setMouseTracking(true);
+    viewport()->setMouseTracking(true);
 }
 
 void GraphicsView::setMode(Mode mode)
@@ -38,7 +42,7 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
 {
     QPointF scenePos = mapToScene(event->pos());
 
-    // + средняя кнопка — pan в любом режиме
+    // средняя кнопка — pan в любом режиме
     if (event->button() == Qt::MiddleButton) {
         isPanning = true;
         panStartPos = event->pos();
@@ -52,41 +56,59 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    if (currentMode == Calibration) {
-        if (!isDrawing && event->button() == Qt::LeftButton) {
+    if (currentMode == Calibration && event->button() == Qt::LeftButton) {
+        if (!isDrawing) {
             startPoint = scenePos;
             isDrawing = true;
+
+            QColor c(0, 50, 200, 178);
+            tempLine = scene()->addLine(QLineF(startPoint, startPoint),
+                                        QPen(c, 2));
+        } else {
+            isDrawing = false;
+            if (tempLine) {
+                scene()->removeItem(tempLine);
+                delete tempLine;
+                tempLine = nullptr;
+            }
+
+            bool ok;
+            double realLength = QInputDialog::getDouble(this, "Калибровка",
+                                                        "Введите реальную длину отрезка (в см):",
+                                                        1.0, 0.0, 10000.0, 2, &ok);
+            if (ok && realLength > 0) {
+                emit calibrationCreated(startPoint, scenePos, realLength);
+            }
         }
     }
-    else if (currentMode == Line) {
-        if (!isDrawing && event->button() == Qt::LeftButton) {
+    else if (currentMode == Line && event->button() == Qt::LeftButton) {
+        if (!isDrawing) {
             startPoint = scenePos;
             isDrawing = true;
+
+            QColor c(0, 200, 0, 178);
+            tempLine = scene()->addLine(QLineF(startPoint, startPoint),
+                                        QPen(c, 2));
+        } else {
+            isDrawing = false;
+            if (tempLine) {
+                scene()->removeItem(tempLine);
+                delete tempLine;
+                tempLine = nullptr;
+            }
+
+            emit lineCreated(startPoint, scenePos);
         }
     }
     else if (currentMode == Polygon && event->button() == Qt::LeftButton) {
+        // + клик добавляет фиксированную вершину и обновляет предпросмотр
         polygonPoints.append(scenePos);
-
-        if (tempPolygon) {
-            scene()->removeItem(tempPolygon);
-            delete tempPolygon;
-            tempPolygon = nullptr;
-        }
-        QPainterPath path;
-        if (!polygonPoints.isEmpty()) {
-            path.moveTo(polygonPoints.first());
-            for (int i = 1; i < polygonPoints.size(); ++i)
-                path.lineTo(polygonPoints[i]);
-            if (polygonPoints.size() >= 3)
-                path.closeSubpath();
-        }
-        tempPolygon = scene()->addPath(path, QPen(Qt::blue, 2, Qt::DashLine));
+        updateTempPolygon(scenePos);
     }
 }
 
 void GraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
-    // + pan средней кнопкой — двигаем scroll bars
     if (isPanning) {
         QPoint delta = event->pos() - panStartPos;
         panStartPos = event->pos();
@@ -97,31 +119,24 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
     }
 
     QPointF scenePos = mapToScene(event->pos());
+
     if (currentMode == Pan) {
         QGraphicsView::mouseMoveEvent(event);
         return;
     }
-    if (currentMode == Calibration && isDrawing) {
-        if (tempLine) {
-            scene()->removeItem(tempLine);
-            delete tempLine;
-        }
-        tempLine = scene()->addLine(QLineF(startPoint, scenePos),
-                                    QPen(Qt::red, 2, Qt::DashLine));
+
+    if ((currentMode == Calibration || currentMode == Line) && isDrawing && tempLine) {
+        tempLine->setLine(QLineF(startPoint, scenePos));
     }
-    else if (currentMode == Line && isDrawing) {
-        if (tempLine) {
-            scene()->removeItem(tempLine);
-            delete tempLine;
-        }
-        tempLine = scene()->addLine(QLineF(startPoint, scenePos),
-                                    QPen(Qt::red, 2, Qt::DashLine));
+    // + полигон: тянем последнее звено и замыкание за курсором
+    if (currentMode == Polygon && !polygonPoints.isEmpty()) {
+        updateTempPolygon(scenePos);
     }
 }
 
 void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
-    // + завершение pan средней кнопкой
+    // завершение pan средней кнопкой
     if (event->button() == Qt::MiddleButton && isPanning) {
         isPanning = false;
         setCursor(currentMode == Pan ? Qt::OpenHandCursor : Qt::CrossCursor);
@@ -129,43 +144,29 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
-    QPointF scenePos = mapToScene(event->pos());
-
+    // в режиме Pan — обычная обработка drag
     if (currentMode == Pan) {
         QGraphicsView::mouseReleaseEvent(event);
-        return;
     }
-
-    if (currentMode == Calibration && isDrawing) {
-        isDrawing = false;
-        if (tempLine) {
-            scene()->removeItem(tempLine);
-            delete tempLine;
-            tempLine = nullptr;
-        }
-
-        bool ok;
-        double realLength = QInputDialog::getDouble(this, "Калибровка",
-                                                    "Введите реальную длину отрезка (в см):",
-                                                    1.0, 0.0, 10000.0, 2, &ok);
-        if (ok && realLength > 0) {
-            emit calibrationCreated(startPoint, scenePos, realLength);
-        }
-    }
-    else if (currentMode == Line && isDrawing) {
-        isDrawing = false;
-        if (tempLine) {
-            scene()->removeItem(tempLine);
-            delete tempLine;
-            tempLine = nullptr;
-        }
-
-        emit lineCreated(startPoint, scenePos);
-    }
+    // Line / Calibration / Polygon завершаются кликом (см. mousePressEvent / keyPressEvent)
 }
 
 void GraphicsView::keyPressEvent(QKeyEvent *event)
 {
+    // + Esc отменяет текущую линию/калибровку
+    if ((currentMode == Calibration || currentMode == Line) && isDrawing) {
+        if (event->key() == Qt::Key_Escape) {
+            if (tempLine) {
+                scene()->removeItem(tempLine);
+                delete tempLine;
+                tempLine = nullptr;
+            }
+            isDrawing = false;
+            event->accept();
+            return;
+        }
+    }
+
     if (currentMode == Polygon) {
         if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
             finishPolygon();
@@ -173,7 +174,6 @@ void GraphicsView::keyPressEvent(QKeyEvent *event)
             return;
         }
         if (event->key() == Qt::Key_Escape) {
-            // отмена текущего полигона
             if (tempPolygon) {
                 scene()->removeItem(tempPolygon);
                 delete tempPolygon;
@@ -214,6 +214,28 @@ void GraphicsView::finishPolygon()
 
     polygonPoints.clear();
     isDrawing = false;
+}
+
+void GraphicsView::updateTempPolygon(const QPointF &cursor)
+{
+    if (polygonPoints.isEmpty()) return;
+
+    QPainterPath path;
+    path.moveTo(polygonPoints.first());
+    for (int i = 1; i < polygonPoints.size(); ++i)
+        path.lineTo(polygonPoints[i]);
+    path.lineTo(cursor);
+    path.closeSubpath();
+
+    if (tempPolygon) {
+        tempPolygon->setPath(path);
+    } else {
+        // + контур как у готового полигона (синий), 30% прозрачности;
+        //   заливка ~10% — меньше, чем 20% у готового
+        QPen pen(QColor(0, 100, 255, 178), 2);
+        QBrush brush(QColor(0, 100, 255, 25));
+        tempPolygon = scene()->addPath(path, pen, brush);
+    }
 }
 
 void GraphicsView::clearAllMeasurements()

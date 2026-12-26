@@ -43,6 +43,7 @@ protected:
 
 private:
     void finishPolygon();
+    void updateTempPolygon(const QPointF &cursor);
 
     Mode currentMode;
     bool isDrawing;

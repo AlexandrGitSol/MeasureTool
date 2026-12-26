@@ -211,11 +211,11 @@ void Session::renderImage() {
     const int textThickness = std::max(1, 2 * minSide / 1400);
 
     if (calibration.realLength != 0) {
-        cv::line(img, calibration.p1, calibration.p2, cv::Scalar(200, 50, 0), lineThickness);
+        cv::line(img, calibration.p1, calibration.p2, cv::Scalar(200, 50, 0), lineThickness, cv::LINE_AA);
         cv::putText(img, format(calibration.realLength) + " cm",
                     textPos(calibration.p1, calibration.p2),
                     cv::FONT_HERSHEY_DUPLEX, fontScale,
-                    cv::Scalar(200, 50, 0), textThickness);
+                    cv::Scalar(200, 50, 0), textThickness, cv::LINE_AA);
     }
 
     // ===== Линии =====
@@ -225,10 +225,10 @@ void Session::renderImage() {
         bool selected = (i == selectedobject);
         cv::Scalar color = selected ? cv::Scalar(255, 255, 255) : cv::Scalar(0, 200, 0);
 
-        cv::line(img, line.p1, line.p2, color, lineThickness);
+        cv::line(img, line.p1, line.p2, color, lineThickness, cv::LINE_AA);
         cv::putText(img, format(lenCm) + " cm",
                     textPos(line.p1, line.p2),
-                    cv::FONT_HERSHEY_DUPLEX, fontScale, color, textThickness);
+                    cv::FONT_HERSHEY_DUPLEX, fontScale, color, textThickness, cv::LINE_AA);
     }
 
     // ===== Полигоны =====
@@ -250,14 +250,14 @@ void Session::renderImage() {
         cv::fillPoly(overlay, ptsArr, npts, 1, fillColor);
         cv::addWeighted(overlay, 0.20, img, 0.80, 0.0, img);
 
-        cv::polylines(img, ptsArr, npts, 1, true, outlineColor, polyThickness);
+        cv::polylines(img, ptsArr, npts, 1, true, outlineColor, polyThickness, cv::LINE_AA);
 
         cv::Point center(0, 0);
         for (const auto &p : poly.points) center += p;
         center /= static_cast<int>(poly.points.size());
 
         cv::putText(img, format(areaCm2) + " cm2", center,
-                    cv::FONT_HERSHEY_DUPLEX, fontScale, textColor, textThickness);
+                    cv::FONT_HERSHEY_DUPLEX, fontScale, textColor, textThickness, cv::LINE_AA);
     }
 }
 

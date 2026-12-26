@@ -50,7 +50,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->action_3, &QAction::triggered, this, &MainWindow::onSaveSession);
     connect(ui->action_2, &QAction::triggered, this, &MainWindow::onLoadSession);
     connect(ui->pushButton_4, &QPushButton::clicked, this, &MainWindow::onDeleteLine);
-    connect(ui->listWidget, &QListWidget::currentItemChanged, this, &MainWindow::onSelectedLine);
+    connect(ui->listWidget, &QListWidget::itemSelectionChanged, this, &MainWindow::onSelectedLine);
 }
 
 MainWindow::~MainWindow()
@@ -199,25 +199,26 @@ void MainWindow::onCalibrationDone(double ppm)
 }
 
 void MainWindow::onDeleteLine(){
-    QModelIndex index = ui->listWidget->currentIndex();
-    int row = index.row();
+    QListWidgetItem *item = ui->listWidget->selectedItems().value(0);
+    if (!item) return;
+    int row = ui->listWidget->row(item);
 
-    if (row != -1){
-        session.delObject(row);
-    }
+    session.delObject(row);
 
     updateListWidget();
     updateView();
-
 }
 
 void MainWindow::onSelectedLine(){
-    session.selectedObject(ui->listWidget->currentRow());
+    QListWidgetItem *item = ui->listWidget->selectedItems().value(0);
+    int row = item ? ui->listWidget->row(item) : -1;
+    session.selectedObject(row);
     session.renderImage();
     this->updateView();
 }
 
 void MainWindow::updateListWidget(){
+    QSignalBlocker blocker(ui->listWidget);
     ui->listWidget->clear();
     std::vector<QString> all = session.getObjects();
     for (const auto& l : all){

@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QFileInfo>
 #include <QSettings>
+#include <QSignalBlocker>
 #include "Session.h"
 #include "GraphicsView.h"
 
