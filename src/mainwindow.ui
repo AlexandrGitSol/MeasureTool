@@ -22,7 +22,7 @@
         <item>
          <widget class="QPushButton" name="pushButton">
           <property name="text">
-           <string>Перемещение</string>
+           <string>Выделение</string>
           </property>
          </widget>
         </item>

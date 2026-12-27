@@ -19,7 +19,7 @@ class GraphicsView : public QGraphicsView
     Q_OBJECT
 
 public:
-    enum Mode { Pan, Calibration, Line, Polygon };
+    enum Mode { Select, Calibration, Line, Polygon };
     explicit GraphicsView(QWidget *parent = nullptr);
     void setMode(Mode mode);
     void clearAllMeasurements();

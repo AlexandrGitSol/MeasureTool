@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 #include <QGraphicsScene>
+#include <QGraphicsPixmapItem>
 #include <QDialog>
 #include <QVBoxLayout>
 #include <QLabel>
@@ -17,8 +18,15 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QShortcut>
+#include <QAbstractItemView>
+#include <QVector>
+#include <QFileDialog>
 #include "Session.h"
 #include "GraphicsView.h"
+#include "LineItem.h"
+#include "PolygonItem.h"
+#include "CalibrationItem.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -37,6 +45,7 @@ public:
     ~MainWindow();
 
     void updateView();
+    void updateAnnotations();
     void updateListWidget();
 
 private slots:
@@ -44,16 +53,16 @@ private slots:
     void onSaveFile();
     void onLoadSession();
     void onSaveSession();
-    void onPan();
+    void onSelect();
     void onCalibration();
     void onLine();
     void onCalibrationDone(double ppm);
     void onDeleteLine();
     void onSelectedLine();
+    void onSceneSelectionChanged();
     void on_deleteAll_clicked();
     void on_polygonMode_clicked();
     void onMeasurementCreated(const QString& type, double value, const QVector<QPointF>& points);
-
     void onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
     void onLineCreated(const QPointF& p1, const QPointF& p2);
 
@@ -65,7 +74,12 @@ private:
     void setupUI();
     void connectSignals();
 
-    // + хелперы для запоминания последней папки
+    QGraphicsPixmapItem *m_pixmapItem = nullptr;
+    CalibrationItem *m_calibItem = nullptr;
+    QVector<LineItem*> m_lineItems;
+    QVector<PolygonItem*> m_polygonItems;
+    bool m_syncing = false;
+
     QString lastDir() const;
     void saveLastDir(const QString& fullPath);
 };

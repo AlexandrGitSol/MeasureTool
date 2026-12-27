@@ -4,7 +4,7 @@
 
 GraphicsView::GraphicsView(QWidget *parent)
     : QGraphicsView(parent)
-    , currentMode(Pan)
+    , currentMode(Select)
     , isDrawing(false)
     , tempLine(nullptr)
     , tempPolygon(nullptr)
@@ -13,10 +13,11 @@ GraphicsView::GraphicsView(QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setRenderHint(QPainter::SmoothPixmapTransform, true);
     setRenderHint(QPainter::Antialiasing, true);
-    setDragMode(QGraphicsView::ScrollHandDrag);
+    setDragMode(QGraphicsView::RubberBandDrag);
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
+    setCursor(Qt::ArrowCursor);
 }
 
 void GraphicsView::setMode(Mode mode)
@@ -26,9 +27,9 @@ void GraphicsView::setMode(Mode mode)
     isPanning = false;
     hideLens();
 
-    if (mode == Pan) {
-        setDragMode(QGraphicsView::ScrollHandDrag);
-        setCursor(Qt::OpenHandCursor);
+    if (mode == Select) {
+        setDragMode(QGraphicsView::RubberBandDrag);
+        setCursor(Qt::ArrowCursor);
     } else {
         setDragMode(QGraphicsView::NoDrag);
         setCursor(Qt::CrossCursor);
@@ -50,7 +51,7 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    if (currentMode == Pan && event->button() == Qt::LeftButton) {
+    if (currentMode == Select) {
         QGraphicsView::mousePressEvent(event);
         return;
     }
@@ -113,12 +114,12 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
 
-    QPointF scenePos = mapToScene(event->pos());
-
-    if (currentMode == Pan) {
+    if (currentMode == Select) {
         QGraphicsView::mouseMoveEvent(event);
         return;
     }
+
+    QPointF scenePos = mapToScene(event->pos());
 
     if ((currentMode == Calibration || currentMode == Line) && isDrawing && tempLine) {
         tempLine->setLine(QLineF(startPoint, scenePos));
@@ -135,7 +136,7 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
 
     if (needMagnifier) {
         const int lensSize = 100;
-        const int screenGrab = 50;                 // 2× увеличение относительно того, что видит юзер
+        const int screenGrab = 50;
         double zoom = transform().m11();
         if (zoom <= 0) zoom = 1.0;
         double grabScene = screenGrab / zoom;
@@ -166,20 +167,20 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::MiddleButton && isPanning) {
         isPanning = false;
-        setCursor(currentMode == Pan ? Qt::OpenHandCursor : Qt::CrossCursor);
+        setCursor(currentMode == Select ? Qt::ArrowCursor : Qt::CrossCursor);
         event->accept();
         return;
     }
 
-    if (currentMode == Pan) {
+    if (currentMode == Select) {
         QGraphicsView::mouseReleaseEvent(event);
     }
 }
 
 void GraphicsView::keyPressEvent(QKeyEvent *event)
 {
-    if ((currentMode == Calibration || currentMode == Line) && isDrawing) {
-        if (event->key() == Qt::Key_Escape) {
+    if (event->key() == Qt::Key_Escape) {
+        if ((currentMode == Calibration || currentMode == Line) && isDrawing) {
             if (tempLine) {
                 scene()->removeItem(tempLine);
                 delete tempLine;
@@ -190,15 +191,7 @@ void GraphicsView::keyPressEvent(QKeyEvent *event)
             event->accept();
             return;
         }
-    }
-
-    if (currentMode == Polygon) {
-        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-            finishPolygon();
-            event->accept();
-            return;
-        }
-        if (event->key() == Qt::Key_Escape) {
+        if (currentMode == Polygon && !polygonPoints.isEmpty()) {
             if (tempPolygon) {
                 scene()->removeItem(tempPolygon);
                 delete tempPolygon;
@@ -206,6 +199,24 @@ void GraphicsView::keyPressEvent(QKeyEvent *event)
             }
             polygonPoints.clear();
             hideLens();
+            event->accept();
+            return;
+        }
+        if (currentMode != Select) {
+            setMode(Select);
+            event->accept();
+            return;
+        }
+        if (scene()) {
+            scene()->clearSelection();
+        }
+        event->accept();
+        return;
+    }
+
+    if (currentMode == Polygon) {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            finishPolygon();
             event->accept();
             return;
         }
@@ -282,14 +293,11 @@ void GraphicsView::undoLastMeasurement()
 void GraphicsView::wheelEvent(QWheelEvent *event)
 {
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
-
     double scaleFactor = 1.15;
-
     if (event->angleDelta().y() > 0)
         scale(scaleFactor, scaleFactor);
     else
         scale(1.0 / scaleFactor, 1.0 / scaleFactor);
-
     event->accept();
 }
 
@@ -304,11 +312,10 @@ void GraphicsView::hideLens()
 void GraphicsView::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
-
     if (!m_lensVisible || m_lensSource.isNull()) return;
 
     painter->save();
-    painter->resetTransform();   // теперь painter рисует в координатах viewport
+    painter->resetTransform();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
@@ -316,26 +323,18 @@ void GraphicsView::drawForeground(QPainter *painter, const QRectF &rect)
     const int offset = 15;
     const QRect vp = viewport()->rect();
 
-    // предпочтительно справа-сверху от курсора
     qreal x = m_lensPos.x() + offset;
     qreal y = m_lensPos.y() - size - offset;
 
-    // если не влезает справа — переносим влево
-    if (x + size > vp.width())
-        x = m_lensPos.x() - size - offset;
+    if (x + size > vp.width())  x = m_lensPos.x() - size - offset;
+    if (y < 0)                  y = m_lensPos.y() + offset;
 
-    // если не влезает сверху — переносим вниз
-    if (y < 0)
-        y = m_lensPos.y() + offset;
-
-    // финальный clamp: всегда влезает целиком
     if (x + size > vp.width())  x = vp.width() - size;
     if (x < 0)                  x = 0;
     if (y + size > vp.height()) y = vp.height() - size;
     if (y < 0)                  y = 0;
 
     QRectF target(x, y, size, size);
-
     QPainterPath path;
     path.addRoundedRect(target, 8, 8);
 

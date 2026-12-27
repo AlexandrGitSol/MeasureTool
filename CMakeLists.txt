@@ -36,6 +36,14 @@ if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
         src/Polygon.h
 
         src/Calibration.h
+        src/LabelItem.h
+        src/LabelItem.cpp
+        src/LineItem.h
+        src/LineItem.cpp
+        src/PolygonItem.h
+        src/PolygonItem.cpp
+        src/CalibrationItem.h
+        src/CalibrationItem.cpp
 
 
     )

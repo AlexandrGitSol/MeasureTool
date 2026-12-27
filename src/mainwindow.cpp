@@ -2,25 +2,20 @@
 #include "./ui_mainwindow.h"
 
 QImage cvMatToQImage(const cv::Mat& mat) {
-    if (mat.empty()) {
-        return QImage();
-    }
-
-    // Преобразование для 8-битных изображений
-    if (mat.type() == CV_8UC1) {                        // Черно-белое изображение
+    if (mat.empty()) return QImage();
+    if (mat.type() == CV_8UC1) {
         return QImage(mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8).copy();
     }
-    else if (mat.type() == CV_8UC3) {                  // Цветное изображение (BGR)
+    else if (mat.type() == CV_8UC3) {
         cv::Mat rgb;
         cv::cvtColor(mat, rgb, cv::COLOR_BGR2RGB);
         return QImage(rgb.data, rgb.cols, rgb.rows, rgb.step, QImage::Format_RGB888).copy();
     }
-    else if (mat.type() == CV_8UC4) {                  // Цветное изображение (BGRA)
+    else if (mat.type() == CV_8UC4) {
         cv::Mat rgba;
         cv::cvtColor(mat, rgba, cv::COLOR_BGRA2RGBA);
         return QImage(rgba.data, rgba.cols, rgba.rows, rgba.step, QImage::Format_RGBA8888).copy();
     }
-
     return QImage();
 }
 
@@ -38,12 +33,12 @@ MainWindow::MainWindow(QWidget *parent)
 
     scene = new QGraphicsScene(this);
     ui->graphicsView->setScene(scene);
-    ui->graphicsView->setDragMode(QGraphicsView::ScrollHandDrag);
     ui->graphicsView->setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     ui->graphicsView->setResizeAnchor(QGraphicsView::AnchorUnderMouse);
     ui->graphicsView->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 
-    this->updateView();
+    m_pixmapItem = scene->addPixmap(QPixmap());
+    m_pixmapItem->setZValue(0);
 
     connect(ui->action, &QAction::triggered, this, &MainWindow::onOpenFile);
     connect(ui->action_4, &QAction::triggered, this, &MainWindow::onSaveFile);
@@ -51,6 +46,14 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->action_2, &QAction::triggered, this, &MainWindow::onLoadSession);
     connect(ui->pushButton_4, &QPushButton::clicked, this, &MainWindow::onDeleteLine);
     connect(ui->listWidget, &QListWidget::itemSelectionChanged, this, &MainWindow::onSelectedLine);
+    connect(scene, &QGraphicsScene::selectionChanged, this, &MainWindow::onSceneSelectionChanged);
+
+    ui->listWidget->setSelectionMode(QAbstractItemView::ExtendedSelection);
+
+    auto *delShortcut = new QShortcut(QKeySequence::Delete, this);
+    connect(delShortcut, &QShortcut::activated, this, &MainWindow::onDeleteLine);
+
+    this->updateView();
 }
 
 MainWindow::~MainWindow()
@@ -59,40 +62,121 @@ MainWindow::~MainWindow()
 }
 
 void MainWindow::updateView(){
-    QImage imgout = cvMatToQImage(session.getMat());
-    QPixmap pix = QPixmap::fromImage(imgout);
-    scene->clear();
-    QGraphicsPixmapItem* item = scene->addPixmap(pix);
-    scene->setSceneRect(pix.rect());
+    cv::Mat orig = session.getOrigMat();
+    if (!orig.empty()) {
+        QImage img = cvMatToQImage(orig);
+        QPixmap pix = QPixmap::fromImage(img);
+        m_pixmapItem->setPixmap(pix);
+        scene->setSceneRect(QRectF(0, 0, pix.width(), pix.height()));
+    } else {
+        m_pixmapItem->setPixmap(QPixmap());
+        scene->setSceneRect(QRectF(0, 0, 0, 0));
+    }
+    updateAnnotations();
+}
+
+void MainWindow::updateAnnotations()
+{
+    bool prev = m_syncing;
+    m_syncing = true;
+
+    // --- Калибровка ---
+    const Calibration &cal = session.getCalibration();
+    if (cal.realLength > 0) {
+        if (!m_calibItem) {
+            m_calibItem = new CalibrationItem();
+            scene->addItem(m_calibItem);
+            m_calibItem->setZValue(1);
+        }
+        m_calibItem->setLineData(QPointF(cal.p1.x, cal.p1.y), QPointF(cal.p2.x, cal.p2.y));
+        m_calibItem->setLabelText(QString("%1 cm").arg(cal.realLength, 0, 'f', 2));
+    } else if (m_calibItem) {
+        scene->removeItem(m_calibItem);
+        delete m_calibItem;
+        m_calibItem = nullptr;
+    }
+
+    // --- Линии ---
+    const auto &lines = session.getLines();
+    while (m_lineItems.size() > (int)lines.size()) {
+        auto *it = m_lineItems.takeLast();
+        scene->removeItem(it);
+        delete it;
+    }
+    while (m_lineItems.size() < (int)lines.size()) {
+        auto *it = new LineItem(m_lineItems.size());
+        scene->addItem(it);
+        it->setZValue(1);
+        m_lineItems.append(it);
+    }
+    double ppm = session.pixelsPerCm();
+    for (int i = 0; i < (int)lines.size(); ++i) {
+        m_lineItems[i]->setIndex(i);
+        m_lineItems[i]->setLineData(QPointF(lines[i].p1.x, lines[i].p1.y),
+                                    QPointF(lines[i].p2.x, lines[i].p2.y));
+        if (ppm <= 0)
+            m_lineItems[i]->setLabelText("—");
+        else
+            m_lineItems[i]->setLabelText(QString("%1 cm").arg(session.lineLengthCm(lines[i]), 0, 'f', 2));
+    }
+
+    // --- Полигоны ---
+    const auto &polys = session.getPolygons();
+    while (m_polygonItems.size() > (int)polys.size()) {
+        auto *it = m_polygonItems.takeLast();
+        scene->removeItem(it);
+        delete it;
+    }
+    while (m_polygonItems.size() < (int)polys.size()) {
+        auto *it = new PolygonItem(m_polygonItems.size());
+        scene->addItem(it);
+        it->setZValue(1);
+        m_polygonItems.append(it);
+    }
+    for (int i = 0; i < (int)polys.size(); ++i) {
+        m_polygonItems[i]->setIndex(i);
+        QPolygonF poly;
+        for (const auto &pt : polys[i].points)
+            poly << QPointF(pt.x, pt.y);
+        m_polygonItems[i]->setPolygonData(poly);
+        if (ppm <= 0)
+            m_polygonItems[i]->setLabelText("—");
+        else
+            m_polygonItems[i]->setLabelText(QString("%1 cm²").arg(session.polygonAreaCm2(polys[i]), 0, 'f', 2));
+    }
+
+    m_syncing = prev;
 }
 
 void MainWindow::onOpenFile() {
     QString path = QFileDialog::getOpenFileName(
-        this,
-        "Открыть изображение",
-        lastDir(),                                                     // + стартуем с последней папки
+        this, "Открыть изображение", lastDir(),
         "Изображения (*.png *.jpg *.jpeg *.bmp);;Все файлы (*)"
         );
     if (path.isEmpty()) return;
 
-    saveLastDir(path);                                                 // + запомнили, где были
+    saveLastDir(path);
 
     if (!session.loadImage(path)) {
         QMessageBox::warning(this, "Ошибка",
                              "Не удалось загрузить изображение:\n" + path);
         return;
     }
+    graphicsView->setMode(GraphicsView::Select);
     updateView();
     updateListWidget();
 }
 
 void MainWindow::onSaveFile() {
+    if (session.getOrigMat().empty()) {
+        QMessageBox::warning(this, "Ошибка", "Нет изображения для сохранения.");
+        return;
+    }
+
     QString selectedFilter;
-    QString startPath = QDir(lastDir()).filePath("result.jpg");        // + предлагаем имя в последней папке
+    QString startPath = QDir(lastDir()).filePath("result.jpg");
     QString path = QFileDialog::getSaveFileName(
-        this,
-        "Сохранить изображение",
-        startPath,
+        this, "Сохранить изображение", startPath,
         "JPEG (*.jpg *.jpeg);;PNG (*.png);;BMP (*.bmp)",
         &selectedFilter
         );
@@ -105,23 +189,27 @@ void MainWindow::onSaveFile() {
         else                                      path += ".jpg";
     }
 
-    saveLastDir(path);                                                 // + запомнили папку
+    saveLastDir(path);
 
-    if (!session.saveImage(path)) {
+    int w = session.getOrigMat().cols;
+    int h = session.getOrigMat().rows;
+    QImage out(w, h, QImage::Format_RGB888);
+    out.fill(Qt::white);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    scene->render(&p, QRectF(0, 0, w, h), scene->sceneRect());
+    p.end();
+
+    if (!out.save(path)) {
         QMessageBox::warning(this, "Ошибка",
                              "Не удалось сохранить изображение:\n" + path);
-        return;
     }
-    updateView();
-    updateListWidget();
 }
 
 void MainWindow::onSaveSession() {
-    QString startPath = QDir(lastDir()).filePath("session.json");      // + предлагаем имя в последней папке
+    QString startPath = QDir(lastDir()).filePath("session.json");
     QString path = QFileDialog::getSaveFileName(
-        this,
-        "Сохранить сессию",
-        startPath,
+        this, "Сохранить сессию", startPath,
         "JSON (*.json);;Все файлы (*)"
         );
     if (path.isEmpty()) return;
@@ -129,7 +217,7 @@ void MainWindow::onSaveSession() {
     if (QFileInfo(path).suffix().toLower() != "json")
         path += ".json";
 
-    saveLastDir(path);                                                 // + запомнили папку
+    saveLastDir(path);
 
     if (!session.saveSession(path)) {
         QMessageBox::warning(this, "Ошибка",
@@ -139,14 +227,12 @@ void MainWindow::onSaveSession() {
 
 void MainWindow::onLoadSession() {
     QString path = QFileDialog::getOpenFileName(
-        this,
-        "Загрузить сессию",
-        lastDir(),                                                     // + стартуем с последней папки
+        this, "Загрузить сессию", lastDir(),
         "JSON (*.json);;Все файлы (*)"
         );
     if (path.isEmpty()) return;
 
-    saveLastDir(path);                                                 // + запомнили, где были
+    saveLastDir(path);
 
     if (!session.loadSession(path)) {
         QMessageBox::warning(this, "Ошибка",
@@ -154,6 +240,7 @@ void MainWindow::onLoadSession() {
                              "Проверьте, что JSON корректен, а изображение по пути из него доступно.");
         return;
     }
+    graphicsView->setMode(GraphicsView::Select);
     updateView();
     updateListWidget();
 }
@@ -171,7 +258,7 @@ void MainWindow::saveLastDir(const QString& fullPath) {
 
 void MainWindow::setupUI()
 {
-    connect(ui->pushButton, &QPushButton::clicked, this, &MainWindow::onPan);
+    connect(ui->pushButton, &QPushButton::clicked, this, &MainWindow::onSelect);
     connect(ui->pushButton_2, &QPushButton::clicked, this, &MainWindow::onCalibration);
     connect(ui->pushButton_3, &QPushButton::clicked, this, &MainWindow::onLine);
 }
@@ -188,7 +275,7 @@ void MainWindow::connectSignals()
             this, &MainWindow::onLineCreated);
 }
 
-void MainWindow::onPan() { graphicsView->setMode(GraphicsView::Pan); }
+void MainWindow::onSelect() { graphicsView->setMode(GraphicsView::Select); }
 void MainWindow::onCalibration() { graphicsView->setMode(GraphicsView::Calibration); }
 void MainWindow::onLine() { graphicsView->setMode(GraphicsView::Line); }
 
@@ -199,22 +286,88 @@ void MainWindow::onCalibrationDone(double ppm)
 }
 
 void MainWindow::onDeleteLine(){
-    QListWidgetItem *item = ui->listWidget->selectedItems().value(0);
-    if (!item) return;
-    int row = ui->listWidget->row(item);
+    QList<int> indices;
+    int baseLine = 1;
+    int basePoly = baseLine + (int)session.getLines().size();
 
-    session.delObject(row);
+    for (QGraphicsItem *item : scene->selectedItems()) {
+        QString kind = item->data(0).toString();
+        int idx = item->data(1).toInt();
+        if (kind == "calibration") indices.append(0);
+        else if (kind == "line") indices.append(baseLine + idx);
+        else if (kind == "polygon") indices.append(basePoly + idx);
+    }
 
+    for (QListWidgetItem *it : ui->listWidget->selectedItems()) {
+        int row = ui->listWidget->row(it);
+        if (!indices.contains(row))
+            indices.append(row);
+    }
+
+    if (indices.isEmpty()) return;
+
+    session.delObjects(indices);
     updateListWidget();
-    updateView();
+    updateAnnotations();
 }
 
 void MainWindow::onSelectedLine(){
-    QListWidgetItem *item = ui->listWidget->selectedItems().value(0);
-    int row = item ? ui->listWidget->row(item) : -1;
-    session.selectedObject(row);
-    session.renderImage();
-    this->updateView();
+    if (m_syncing) return;
+    m_syncing = true;
+
+    QList<int> rows;
+    for (QListWidgetItem *it : ui->listWidget->selectedItems())
+        rows.append(ui->listWidget->row(it));
+
+    scene->clearSelection();
+
+    int nLines = (int)session.getLines().size();
+    int nPolys = (int)session.getPolygons().size();
+    int baseLine = 1;
+    int basePoly = baseLine + nLines;
+
+    for (int row : rows) {
+        if (row == 0 && m_calibItem) {
+            m_calibItem->setSelected(true);
+        } else if (row >= baseLine && row < basePoly) {
+            int idx = row - baseLine;
+            if (idx >= 0 && idx < m_lineItems.size())
+                m_lineItems[idx]->setSelected(true);
+        } else if (row >= basePoly && row < basePoly + nPolys) {
+            int idx = row - basePoly;
+            if (idx >= 0 && idx < m_polygonItems.size())
+                m_polygonItems[idx]->setSelected(true);
+        }
+    }
+
+    m_syncing = false;
+}
+
+void MainWindow::onSceneSelectionChanged(){
+    if (m_syncing) return;
+    m_syncing = true;
+
+    QListWidget *lw = ui->listWidget;
+    QSignalBlocker blocker(lw);
+    lw->clearSelection();
+
+    int nLines = (int)session.getLines().size();
+    int baseLine = 1;
+    int basePoly = baseLine + nLines;
+
+    for (QGraphicsItem *item : scene->selectedItems()) {
+        QString kind = item->data(0).toString();
+        int idx = item->data(1).toInt();
+        int listRow = -1;
+        if (kind == "calibration") listRow = 0;
+        else if (kind == "line") listRow = baseLine + idx;
+        else if (kind == "polygon") listRow = basePoly + idx;
+
+        if (listRow >= 0 && listRow < lw->count())
+            lw->item(listRow)->setSelected(true);
+    }
+
+    m_syncing = false;
 }
 
 void MainWindow::updateListWidget(){
@@ -230,7 +383,7 @@ void MainWindow::on_deleteAll_clicked()
 {
     session.delAllObjects();
     updateListWidget();
-    updateView();
+    updateAnnotations();
 }
 
 void MainWindow::on_polygonMode_clicked()
@@ -242,9 +395,8 @@ void MainWindow::onMeasurementCreated(const QString& type, double value,
                                       const QVector<QPointF>& points)
 {
     if (type == "Polygon") {
-        session.addPolygon(points);   // value (пиксельная площадь) не нужен — Session считает сам
-        session.renderImage();
-        updateView();
+        session.addPolygon(points);
+        updateAnnotations();
         updateListWidget();
     }
 }
@@ -252,15 +404,13 @@ void MainWindow::onMeasurementCreated(const QString& type, double value,
 void MainWindow::onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength)
 {
     session.addCalibration(p1, p2, realLength);
-    session.renderImage();
-    updateView();
+    updateAnnotations();
     updateListWidget();
 }
 
 void MainWindow::onLineCreated(const QPointF& p1, const QPointF& p2)
 {
     session.addLine(p1, p2);
-    session.renderImage();
-    updateView();
+    updateAnnotations();
     updateListWidget();
 }
