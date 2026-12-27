@@ -66,8 +66,6 @@ MainWindow::~MainWindow()
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
-    // На первом показе layout мог ещё не устояться — отложим проверку
-    // на один тик цикла событий, чтобы splitter уже имел финальные размеры.
     QTimer::singleShot(0, this, [this]{ applyCanvasProportions(); });
 }
 
@@ -76,13 +74,11 @@ void MainWindow::applyCanvasProportions()
     if (!ui->splitter) return;
 
     const int total = ui->splitter->width();
-    if (total <= 0) return; // ещё не разложились
+    if (total <= 0) return;
 
     const int minCanvas = total * 2 / 3;
     const int currentCanvas = ui->graphicsView->width();
 
-    // Уважаем ручное перетаскивание, если холст >= 2/3.
-    // Поправляем только когда он стал меньше порога.
     if (currentCanvas >= minCanvas) return;
 
     ui->splitter->setSizes({minCanvas, total - minCanvas});
@@ -107,7 +103,6 @@ void MainWindow::updateAnnotations()
     bool prev = m_syncing;
     m_syncing = true;
 
-    // --- Калибровка ---
     const Calibration &cal = session.getCalibration();
     if (cal.realLength > 0) {
         if (!m_calibItem) {
@@ -123,7 +118,6 @@ void MainWindow::updateAnnotations()
         m_calibItem = nullptr;
     }
 
-    // --- Линии ---
     const auto &lines = session.getLines();
     while (m_lineItems.size() > (int)lines.size()) {
         auto *it = m_lineItems.takeLast();
@@ -147,7 +141,6 @@ void MainWindow::updateAnnotations()
             m_lineItems[i]->setLabelText(QString("%1 cm").arg(session.lineLengthCm(lines[i]), 0, 'f', 2));
     }
 
-    // --- Полигоны ---
     const auto &polys = session.getPolygons();
     while (m_polygonItems.size() > (int)polys.size()) {
         auto *it = m_polygonItems.takeLast();
@@ -173,6 +166,7 @@ void MainWindow::updateAnnotations()
     }
 
     m_syncing = prev;
+viewport_dummy:; // (no-op label removed below)
 }
 
 void MainWindow::onOpenFile() {
@@ -291,9 +285,6 @@ void MainWindow::setupUI()
     connect(ui->pushButton_2, &QPushButton::clicked, this, &MainWindow::onCalibration);
     connect(ui->pushButton_3, &QPushButton::clicked, this, &MainWindow::onLine);
 
-    // Базовая пропорция сплиттера: холст тянется в 2 раза активнее панели.
-    // Это влияет на первичную раскладку и на resize окна, пока пользователь
-    // не перетащил сплиттер вручную.
     if (ui->splitter) {
         ui->splitter->setStretchFactor(0, 2);
         ui->splitter->setStretchFactor(1, 1);
@@ -310,6 +301,10 @@ void MainWindow::connectSignals()
             this, &MainWindow::onCalibrationCreated);
     connect(graphicsView, &GraphicsView::lineCreated,
             this, &MainWindow::onLineCreated);
+    connect(graphicsView, &GraphicsView::pointDragged,
+            this, &MainWindow::onPointDragged);
+    connect(graphicsView, &GraphicsView::pointDragFinished,
+            this, &MainWindow::onPointDragFinished);
 }
 
 void MainWindow::onSelect() { graphicsView->setMode(GraphicsView::Select); }
@@ -409,10 +404,17 @@ void MainWindow::onSceneSelectionChanged(){
 
 void MainWindow::updateListWidget(){
     QSignalBlocker blocker(ui->listWidget);
+
+    QList<int> selectedRows;
+    for (QListWidgetItem *it : ui->listWidget->selectedItems())
+        selectedRows.append(ui->listWidget->row(it));
+
     ui->listWidget->clear();
     std::vector<QString> all = session.getObjects();
-    for (const auto& l : all){
-        ui->listWidget->addItem(l);
+    for (int i = 0; i < (int)all.size(); ++i) {
+        ui->listWidget->addItem(all[i]);
+        if (selectedRows.contains(i))
+            ui->listWidget->item(i)->setSelected(true);
     }
 }
 
@@ -449,5 +451,26 @@ void MainWindow::onLineCreated(const QPointF& p1, const QPointF& p2)
 {
     session.addLine(p1, p2);
     updateAnnotations();
+    updateListWidget();
+}
+
+void MainWindow::onPointDragged(QGraphicsItem* owner, int pointIdx, const QPointF& pos)
+{
+    if (!owner) return;
+    const QString kind = owner->data(0).toString();
+    const int idx = owner->data(1).toInt();
+
+    if (kind == "calibration") {
+        session.moveCalibrationPoint(pointIdx, pos);
+    } else if (kind == "line") {
+        session.moveLinePoint(idx, pointIdx, pos);
+    } else if (kind == "polygon") {
+        session.movePolygonPoint(idx, pointIdx, pos);
+    }
+    updateAnnotations();
+}
+
+void MainWindow::onPointDragFinished()
+{
     updateListWidget();
 }

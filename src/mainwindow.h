@@ -29,6 +29,8 @@
 #include "PolygonItem.h"
 #include "CalibrationItem.h"
 
+class QGraphicsItem;
+
 QT_BEGIN_NAMESPACE
 namespace Ui {
 class MainWindow;
@@ -66,6 +68,9 @@ private slots:
     void onMeasurementCreated(const QString& type, double value, const QVector<QPointF>& points);
     void onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
     void onLineCreated(const QPointF& p1, const QPointF& p2);
+
+    void onPointDragged(QGraphicsItem* owner, int pointIdx, const QPointF& pos);
+    void onPointDragFinished();
 
 protected:
     void showEvent(QShowEvent *event) override;

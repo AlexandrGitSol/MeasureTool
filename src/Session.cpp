@@ -2,10 +2,10 @@
 #include <algorithm>
 #include <functional>
 
-Session::Session() : path_to_img() {
-    //orig_img = cv::imread(path_to_img.toStdString());
-    //if (!orig_img.empty() && std::min(orig_img.cols, orig_img.rows) < 1000)
-    //    cv::resize(orig_img, orig_img, cv::Size(orig_img.cols * 2, orig_img.rows * 2));
+Session::Session() : path_to_img("/home/alexandr/WorkSpace/GitHub/MeasureTool/images/Original.png") {
+    orig_img = cv::imread(path_to_img.toStdString());
+    if (!orig_img.empty() && std::min(orig_img.cols, orig_img.rows) < 1000)
+        cv::resize(orig_img, orig_img, cv::Size(orig_img.cols * 2, orig_img.rows * 2));
 }
 
 Session::Session(const QString& path_) : path_to_img(path_){
@@ -178,6 +178,25 @@ void Session::delAllObjects(){
     lines.clear();
     polygons.clear();
     calibration = Calibration{};
+}
+
+void Session::moveCalibrationPoint(int pointIdx, QPointF pos) {
+    cv::Point p((int)pos.x(), (int)pos.y());
+    if (pointIdx == 0) calibration.p1 = p;
+    else if (pointIdx == 1) calibration.p2 = p;
+}
+
+void Session::moveLinePoint(int lineIdx, int pointIdx, QPointF pos) {
+    if (lineIdx < 0 || lineIdx >= (int)lines.size()) return;
+    cv::Point p((int)pos.x(), (int)pos.y());
+    if (pointIdx == 0) lines[lineIdx].p1 = p;
+    else if (pointIdx == 1) lines[lineIdx].p2 = p;
+}
+
+void Session::movePolygonPoint(int polyIdx, int pointIdx, QPointF pos) {
+    if (polyIdx < 0 || polyIdx >= (int)polygons.size()) return;
+    if (pointIdx < 0 || pointIdx >= (int)polygons[polyIdx].points.size()) return;
+    polygons[polyIdx].points[pointIdx] = cv::Point((int)pos.x(), (int)pos.y());
 }
 
 std::vector<QString> Session::getObjects() const {

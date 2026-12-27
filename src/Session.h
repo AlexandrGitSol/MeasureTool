@@ -39,6 +39,11 @@ public:
     std::vector<QString> getObjects() const;
     cv::Mat getOrigMat() const;
 
+    // Редактирование вершин
+    void moveCalibrationPoint(int pointIdx, QPointF pos);
+    void moveLinePoint(int lineIdx, int pointIdx, QPointF pos);
+    void movePolygonPoint(int polyIdx, int pointIdx, QPointF pos);
+
     const std::vector<Line>& getLines() const { return lines; }
     const std::vector<Polygon>& getPolygons() const { return polygons; }
     const Calibration& getCalibration() const { return calibration; }

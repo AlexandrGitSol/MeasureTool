@@ -14,6 +14,8 @@
 #include <QPixmap>
 #include <QPainter>
 
+class QGraphicsItem;
+
 class GraphicsView : public QGraphicsView
 {
     Q_OBJECT
@@ -32,6 +34,10 @@ signals:
     void calibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
     void lineCreated(const QPointF& p1, const QPointF& p2);
 
+    // Редактирование вершин
+    void pointDragged(QGraphicsItem* owner, int pointIdx, const QPointF& newPos);
+    void pointDragFinished();
+
 protected:
     void wheelEvent(QWheelEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
@@ -44,6 +50,14 @@ private:
     void finishPolygon();
     void updateTempPolygon(const QPointF &cursor);
     void hideLens();
+    void updateMagnifier(const QPointF& scenePos, const QPoint& viewportPos);
+
+    struct VertexHit {
+        QGraphicsItem* owner = nullptr;
+        int pointIdx = -1;
+        QPointF pos;
+    };
+    bool findVertexAt(const QPointF& scenePos, VertexHit& out) const;
 
     Mode currentMode;
     bool isDrawing;
@@ -60,6 +74,12 @@ private:
     QPixmap m_lensSource;
     QPoint m_lensPos;
     bool m_lensVisible = false;
+
+    // Перетаскивание вершин
+    QGraphicsItem* dragOwner = nullptr;
+    int dragPointIdx = -1;
+    QGraphicsItem* hoverOwner = nullptr;
+    int hoverPointIdx = -1;
 };
 
 #endif // GRAPHICSVIEW_H

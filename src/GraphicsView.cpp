@@ -1,6 +1,16 @@
 #include "GraphicsView.h"
+#include "LineItem.h"
+#include "PolygonItem.h"
+#include "CalibrationItem.h"
 #include <QPainterPath>
 #include <QImage>
+#include <QLineF>
+
+static qreal sqDist(const QPointF& a, const QPointF& b) {
+    const qreal dx = a.x() - b.x();
+    const qreal dy = a.y() - b.y();
+    return dx * dx + dy * dy;
+}
 
 GraphicsView::GraphicsView(QWidget *parent)
     : QGraphicsView(parent)
@@ -25,6 +35,10 @@ void GraphicsView::setMode(Mode mode)
     currentMode = mode;
     isDrawing = false;
     isPanning = false;
+    dragOwner = nullptr;
+    dragPointIdx = -1;
+    hoverOwner = nullptr;
+    hoverPointIdx = -1;
     hideLens();
 
     if (mode == Select) {
@@ -37,11 +51,65 @@ void GraphicsView::setMode(Mode mode)
     if (tempLine) { delete tempLine; tempLine = nullptr; }
     if (tempPolygon) { delete tempPolygon; tempPolygon = nullptr; }
     polygonPoints.clear();
+    viewport()->update();
+}
+
+bool GraphicsView::findVertexAt(const QPointF& scenePos, VertexHit& out) const
+{
+    if (!scene()) return false;
+
+    double zoom = transform().m11();
+    if (zoom <= 0.0) zoom = 1.0;
+    // 8 экранных пикселей в координатах сцены
+    const qreal threshold = 8.0 / zoom;
+    const qreal thresholdSq = threshold * threshold;
+
+    for (QGraphicsItem* item : scene()->selectedItems()) {
+        if (auto* li = dynamic_cast<LineItem*>(item)) {
+            const QLineF l = li->line();
+            if (sqDist(scenePos, l.p1()) < thresholdSq) { out = {item, 0, l.p1()}; return true; }
+            if (sqDist(scenePos, l.p2()) < thresholdSq) { out = {item, 1, l.p2()}; return true; }
+        } else if (auto* ci = dynamic_cast<CalibrationItem*>(item)) {
+            const QLineF l = ci->line();
+            if (sqDist(scenePos, l.p1()) < thresholdSq) { out = {item, 0, l.p1()}; return true; }
+            if (sqDist(scenePos, l.p2()) < thresholdSq) { out = {item, 1, l.p2()}; return true; }
+        } else if (auto* pi = dynamic_cast<PolygonItem*>(item)) {
+            const QPolygonF poly = pi->polygon();
+            for (int i = 0; i < poly.size(); ++i) {
+                if (sqDist(scenePos, poly[i]) < thresholdSq) { out = {item, i, poly[i]}; return true; }
+            }
+        }
+    }
+    return false;
+}
+
+void GraphicsView::updateMagnifier(const QPointF& scenePos, const QPoint& viewportPos)
+{
+    const int lensSize = 100;
+    const int screenGrab = 50;
+    double zoom = transform().m11();
+    if (zoom <= 0.0) zoom = 1.0;
+    const double grabScene = screenGrab / zoom;
+
+    const QRectF sourceRect(scenePos.x() - grabScene / 2.0,
+                            scenePos.y() - grabScene / 2.0,
+                            grabScene, grabScene);
+
+    QImage img(lensSize, lensSize, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::white);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    scene()->render(&p, QRectF(0, 0, lensSize, lensSize), sourceRect);
+    p.end();
+
+    m_lensSource = QPixmap::fromImage(img);
+    m_lensPos = viewportPos;
+    m_lensVisible = true;
 }
 
 void GraphicsView::mousePressEvent(QMouseEvent *event)
 {
-    QPointF scenePos = mapToScene(event->pos());
+    const QPointF scenePos = mapToScene(event->pos());
 
     if (event->button() == Qt::MiddleButton) {
         isPanning = true;
@@ -52,6 +120,19 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
     }
 
     if (currentMode == Select) {
+        if (event->button() == Qt::LeftButton) {
+            VertexHit hit;
+            if (findVertexAt(scenePos, hit)) {
+                dragOwner = hit.owner;
+                dragPointIdx = hit.pointIdx;
+                hoverOwner = nullptr;
+                hoverPointIdx = -1;
+                setCursor(Qt::ClosedHandCursor);
+                viewport()->update();
+                event->accept();
+                return;
+            }
+        }
         QGraphicsView::mousePressEvent(event);
         return;
     }
@@ -114,12 +195,39 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
 
-    if (currentMode == Select) {
-        QGraphicsView::mouseMoveEvent(event);
+    const QPointF scenePos = mapToScene(event->pos());
+
+    // Перетаскивание вершины
+    if (dragOwner) {
+        emit pointDragged(dragOwner, dragPointIdx, scenePos);
+        updateMagnifier(scenePos, event->pos());
+        viewport()->update();
+        event->accept();
         return;
     }
 
-    QPointF scenePos = mapToScene(event->pos());
+    if (currentMode == Select) {
+        if (event->buttons() == Qt::NoButton) {
+            VertexHit hit;
+            if (findVertexAt(scenePos, hit)) {
+                if (hoverOwner != hit.owner || hoverPointIdx != hit.pointIdx) {
+                    hoverOwner = hit.owner;
+                    hoverPointIdx = hit.pointIdx;
+                    viewport()->update();
+                }
+                setCursor(Qt::OpenHandCursor);
+            } else {
+                if (hoverOwner || hoverPointIdx >= 0) {
+                    hoverOwner = nullptr;
+                    hoverPointIdx = -1;
+                    viewport()->update();
+                }
+                setCursor(Qt::ArrowCursor);
+            }
+        }
+        QGraphicsView::mouseMoveEvent(event);
+        return;
+    }
 
     if ((currentMode == Calibration || currentMode == Line) && isDrawing && tempLine) {
         tempLine->setLine(QLineF(startPoint, scenePos));
@@ -132,29 +240,10 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
         ((currentMode == Calibration || currentMode == Line) && isDrawing) ||
         (currentMode == Polygon && !polygonPoints.isEmpty());
 
-    bool wasVisible = m_lensVisible;
+    const bool wasVisible = m_lensVisible;
 
     if (needMagnifier) {
-        const int lensSize = 100;
-        const int screenGrab = 50;
-        double zoom = transform().m11();
-        if (zoom <= 0) zoom = 1.0;
-        double grabScene = screenGrab / zoom;
-
-        QRectF sourceRect(scenePos.x() - grabScene / 2.0,
-                          scenePos.y() - grabScene / 2.0,
-                          grabScene, grabScene);
-
-        QImage img(lensSize, lensSize, QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::white);
-        QPainter p(&img);
-        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        scene()->render(&p, QRectF(0, 0, lensSize, lensSize), sourceRect);
-        p.end();
-
-        m_lensSource = QPixmap::fromImage(img);
-        m_lensPos = event->pos();
-        m_lensVisible = true;
+        updateMagnifier(scenePos, event->pos());
     } else {
         m_lensVisible = false;
     }
@@ -168,6 +257,17 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
     if (event->button() == Qt::MiddleButton && isPanning) {
         isPanning = false;
         setCursor(currentMode == Select ? Qt::ArrowCursor : Qt::CrossCursor);
+        event->accept();
+        return;
+    }
+
+    if (dragOwner && event->button() == Qt::LeftButton) {
+        dragOwner = nullptr;
+        dragPointIdx = -1;
+        setCursor(Qt::ArrowCursor);
+        hideLens();
+        emit pointDragFinished();
+        viewport()->update();
         event->accept();
         return;
     }
@@ -312,6 +412,53 @@ void GraphicsView::hideLens()
 void GraphicsView::drawForeground(QPainter *painter, const QRectF &rect)
 {
     QGraphicsView::drawForeground(painter, rect);
+
+    // Хэндлы вершин для выделенных объектов (только в режиме Select)
+    if (currentMode == Select && scene()) {
+        painter->save();
+        painter->resetTransform();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+
+        for (QGraphicsItem* item : scene()->selectedItems()) {
+            QColor color;
+            QVector<QPointF> verts;
+
+            if (auto* li = dynamic_cast<LineItem*>(item)) {
+                color = QColor(0, 200, 0);
+                const QLineF l = li->line();
+                verts << l.p1() << l.p2();
+            } else if (auto* ci = dynamic_cast<CalibrationItem*>(item)) {
+                color = QColor(0, 50, 200);
+                const QLineF l = ci->line();
+                verts << l.p1() << l.p2();
+            } else if (auto* pi = dynamic_cast<PolygonItem*>(item)) {
+                color = QColor(255, 100, 0);
+                const QPolygonF poly = pi->polygon();
+                for (int i = 0; i < poly.size(); ++i) verts << poly[i];
+            } else {
+                continue;
+            }
+
+            for (int i = 0; i < verts.size(); ++i) {
+                const QPointF vp = mapFromScene(verts[i]);
+                const bool isDragged = (dragOwner == item && dragPointIdx == i);
+                const bool isHovered = (hoverOwner == item && hoverPointIdx == i);
+
+                const qreal size = isDragged ? 10.0 : (isHovered ? 9.0 : 7.0);
+                const QRectF r(vp.x() - size / 2.0, vp.y() - size / 2.0, size, size);
+
+                const QColor fill = isDragged ? QColor(Qt::white) : color;
+                const QColor border = isDragged ? color : QColor(Qt::white);
+
+                painter->setPen(QPen(border, isDragged ? 2.0 : 1.5));
+                painter->setBrush(fill);
+                painter->drawRect(r);
+            }
+        }
+
+        painter->restore();
+    }
+
     if (!m_lensVisible || m_lensSource.isNull()) return;
 
     painter->save();
@@ -334,7 +481,7 @@ void GraphicsView::drawForeground(QPainter *painter, const QRectF &rect)
     if (y + size > vp.height()) y = vp.height() - size;
     if (y < 0)                  y = 0;
 
-    QRectF target(x, y, size, size);
+    const QRectF target(x, y, size, size);
     QPainterPath path;
     path.addRoundedRect(target, 8, 8);
 
