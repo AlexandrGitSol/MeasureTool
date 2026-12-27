@@ -2,10 +2,10 @@
 #include <algorithm>
 #include <functional>
 
-Session::Session() : path_to_img("/home/alexandr/WorkSpace/GitHub/MeasureTool/images/Original.png") {
-    orig_img = cv::imread(path_to_img.toStdString());
-    if (!orig_img.empty() && std::min(orig_img.cols, orig_img.rows) < 1000)
-        cv::resize(orig_img, orig_img, cv::Size(orig_img.cols * 2, orig_img.rows * 2));
+Session::Session() : path_to_img() {
+    //orig_img = cv::imread(path_to_img.toStdString());
+    //if (!orig_img.empty() && std::min(orig_img.cols, orig_img.rows) < 1000)
+    //    cv::resize(orig_img, orig_img, cv::Size(orig_img.cols * 2, orig_img.rows * 2));
 }
 
 Session::Session(const QString& path_) : path_to_img(path_){

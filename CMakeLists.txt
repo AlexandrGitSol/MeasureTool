@@ -14,13 +14,30 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 find_package(OpenCV REQUIRED)
 
 set(PROJECT_SOURCES
-        src/main.cpp
-        src/mainwindow.cpp
-        src/mainwindow.h
-        src/mainwindow.ui
-        src/Session.cpp
-        src/GraphicsView.cpp
-        libs/json.hpp
+    src/main.cpp
+    src/mainwindow.cpp
+    src/mainwindow.h
+    src/mainwindow.ui
+
+    src/Session.cpp
+    src/Session.h
+    src/GraphicsView.cpp
+    src/GraphicsView.h
+
+    src/Line.h
+    src/Polygon.h
+    src/Calibration.h
+
+    src/LabelItem.h
+    src/LabelItem.cpp
+    src/LineItem.h
+    src/LineItem.cpp
+    src/PolygonItem.h
+    src/PolygonItem.cpp
+    src/CalibrationItem.h
+    src/CalibrationItem.cpp
+
+    libs/json.hpp
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)

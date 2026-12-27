@@ -2,6 +2,8 @@
 #include "LabelItem.h"
 #include <QPen>
 #include <QBrush>
+#include <QStyleOptionGraphicsItem>
+#include <QStyle>
 
 PolygonItem::PolygonItem(int index, QGraphicsItem *parent)
     : QGraphicsPolygonItem(parent)
@@ -49,6 +51,13 @@ void PolygonItem::updateLabelPosition()
     center /= poly.size();
     QRectF br = m_label->boundingRect();
     m_label->setPos(center.x() - br.width() / 2.0, center.y() - br.height() / 2.0);
+}
+
+void PolygonItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
+{
+    QStyleOptionGraphicsItem opt = *option;
+    opt.state &= ~QStyle::State_Selected;
+    QGraphicsPolygonItem::paint(painter, &opt, widget);
 }
 
 QVariant PolygonItem::itemChange(GraphicsItemChange change, const QVariant &value)

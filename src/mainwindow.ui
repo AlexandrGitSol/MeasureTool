@@ -43,7 +43,7 @@
         <item>
          <widget class="QPushButton" name="polygonMode">
           <property name="text">
-           <string>Могоугольник</string>
+           <string>Многоугольник</string>
           </property>
          </widget>
         </item>

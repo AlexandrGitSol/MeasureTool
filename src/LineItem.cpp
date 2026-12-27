@@ -2,6 +2,8 @@
 #include "LabelItem.h"
 #include <QPen>
 #include <QPainterPathStroker>
+#include <QStyleOptionGraphicsItem>
+#include <QStyle>
 #include <cmath>
 
 LineItem::LineItem(int index, QGraphicsItem *parent)
@@ -62,6 +64,13 @@ QPainterPath LineItem::shape() const
     QPainterPathStroker stroker;
     stroker.setWidth(10);
     return stroker.createStroke(path);
+}
+
+void LineItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
+{
+    QStyleOptionGraphicsItem opt = *option;
+    opt.state &= ~QStyle::State_Selected;
+    QGraphicsLineItem::paint(painter, &opt, widget);
 }
 
 QVariant LineItem::itemChange(GraphicsItemChange change, const QVariant &value)

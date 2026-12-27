@@ -22,6 +22,7 @@
 #include <QAbstractItemView>
 #include <QVector>
 #include <QFileDialog>
+#include <QShowEvent>
 #include "Session.h"
 #include "GraphicsView.h"
 #include "LineItem.h"
@@ -66,6 +67,9 @@ private slots:
     void onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
     void onLineCreated(const QPointF& p1, const QPointF& p2);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     Session session;
     Ui::MainWindow *ui;
@@ -73,6 +77,7 @@ private:
     double currentPixelsPerCm;
     void setupUI();
     void connectSignals();
+    void applyCanvasProportions();
 
     QGraphicsPixmapItem *m_pixmapItem = nullptr;
     CalibrationItem *m_calibItem = nullptr;

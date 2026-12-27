@@ -2,6 +2,8 @@
 #include "LabelItem.h"
 #include <QPen>
 #include <QPainterPathStroker>
+#include <QStyleOptionGraphicsItem>
+#include <QStyle>
 #include <cmath>
 
 CalibrationItem::CalibrationItem(QGraphicsItem *parent)
@@ -56,6 +58,13 @@ QPainterPath CalibrationItem::shape() const
     QPainterPathStroker stroker;
     stroker.setWidth(10);
     return stroker.createStroke(path);
+}
+
+void CalibrationItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
+{
+    QStyleOptionGraphicsItem opt = *option;
+    opt.state &= ~QStyle::State_Selected;
+    QGraphicsLineItem::paint(painter, &opt, widget);
 }
 
 QVariant CalibrationItem::itemChange(GraphicsItemChange change, const QVariant &value)

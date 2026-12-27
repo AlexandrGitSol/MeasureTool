@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
+#include <QTimer>
 
 QImage cvMatToQImage(const cv::Mat& mat) {
     if (mat.empty()) return QImage();
@@ -54,11 +55,37 @@ MainWindow::MainWindow(QWidget *parent)
     connect(delShortcut, &QShortcut::activated, this, &MainWindow::onDeleteLine);
 
     this->updateView();
+    applyCanvasProportions();
 }
 
 MainWindow::~MainWindow()
 {
     delete ui;
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    // На первом показе layout мог ещё не устояться — отложим проверку
+    // на один тик цикла событий, чтобы splitter уже имел финальные размеры.
+    QTimer::singleShot(0, this, [this]{ applyCanvasProportions(); });
+}
+
+void MainWindow::applyCanvasProportions()
+{
+    if (!ui->splitter) return;
+
+    const int total = ui->splitter->width();
+    if (total <= 0) return; // ещё не разложились
+
+    const int minCanvas = total * 2 / 3;
+    const int currentCanvas = ui->graphicsView->width();
+
+    // Уважаем ручное перетаскивание, если холст >= 2/3.
+    // Поправляем только когда он стал меньше порога.
+    if (currentCanvas >= minCanvas) return;
+
+    ui->splitter->setSizes({minCanvas, total - minCanvas});
 }
 
 void MainWindow::updateView(){
@@ -165,6 +192,7 @@ void MainWindow::onOpenFile() {
     graphicsView->setMode(GraphicsView::Select);
     updateView();
     updateListWidget();
+    applyCanvasProportions();
 }
 
 void MainWindow::onSaveFile() {
@@ -243,6 +271,7 @@ void MainWindow::onLoadSession() {
     graphicsView->setMode(GraphicsView::Select);
     updateView();
     updateListWidget();
+    applyCanvasProportions();
 }
 
 QString MainWindow::lastDir() const {
@@ -261,6 +290,14 @@ void MainWindow::setupUI()
     connect(ui->pushButton, &QPushButton::clicked, this, &MainWindow::onSelect);
     connect(ui->pushButton_2, &QPushButton::clicked, this, &MainWindow::onCalibration);
     connect(ui->pushButton_3, &QPushButton::clicked, this, &MainWindow::onLine);
+
+    // Базовая пропорция сплиттера: холст тянется в 2 раза активнее панели.
+    // Это влияет на первичную раскладку и на resize окна, пока пользователь
+    // не перетащил сплиттер вручную.
+    if (ui->splitter) {
+        ui->splitter->setStretchFactor(0, 2);
+        ui->splitter->setStretchFactor(1, 1);
+    }
 }
 
 void MainWindow::connectSignals()
