@@ -34,7 +34,7 @@ signals:
     void calibrationCreated(const QPointF& p1, const QPointF& p2, double realLength);
     void lineCreated(const QPointF& p1, const QPointF& p2);
 
-    // Редактирование вершин
+    void pointDragStarted(QGraphicsItem* owner, int pointIdx);
     void pointDragged(QGraphicsItem* owner, int pointIdx, const QPointF& newPos);
     void pointDragFinished();
 

@@ -18,6 +18,15 @@
 #include "Polygon.h"
 #include "Calibration.h"
 
+struct SessionState {
+    std::vector<Line> lines;
+    std::vector<Polygon> polygons;
+    Calibration calibration;
+
+    bool operator==(const SessionState& other) const;
+    bool operator!=(const SessionState& other) const { return !(*this == other); }
+};
+
 class Session{
     cv::Mat orig_img;
     QString path_to_img;
@@ -38,6 +47,10 @@ public:
     void delAllObjects();
     std::vector<QString> getObjects() const;
     cv::Mat getOrigMat() const;
+
+    // Снимок/восстановление для undo/redo
+    SessionState snapshot() const;
+    void restoreState(const SessionState& state);
 
     // Редактирование вершин
     void moveCalibrationPoint(int pointIdx, QPointF pos);

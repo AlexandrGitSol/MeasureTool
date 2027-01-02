@@ -32,11 +32,14 @@ GraphicsView::GraphicsView(QWidget *parent)
 
 void GraphicsView::setMode(Mode mode)
 {
+    if (dragOwner) {
+        dragOwner = nullptr;
+        dragPointIdx = -1;
+        emit pointDragFinished();
+    }
     currentMode = mode;
     isDrawing = false;
     isPanning = false;
-    dragOwner = nullptr;
-    dragPointIdx = -1;
     hoverOwner = nullptr;
     hoverPointIdx = -1;
     hideLens();
@@ -128,6 +131,7 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
                 hoverOwner = nullptr;
                 hoverPointIdx = -1;
                 setCursor(Qt::ClosedHandCursor);
+                emit pointDragStarted(dragOwner, dragPointIdx);
                 viewport()->update();
                 event->accept();
                 return;

@@ -2,6 +2,25 @@
 #include <algorithm>
 #include <functional>
 
+bool SessionState::operator==(const SessionState& other) const {
+    if (lines.size() != other.lines.size()) return false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].p1 != other.lines[i].p1) return false;
+        if (lines[i].p2 != other.lines[i].p2) return false;
+    }
+    if (polygons.size() != other.polygons.size()) return false;
+    for (size_t i = 0; i < polygons.size(); ++i) {
+        if (polygons[i].points.size() != other.polygons[i].points.size()) return false;
+        for (size_t j = 0; j < polygons[i].points.size(); ++j) {
+            if (polygons[i].points[j] != other.polygons[i].points[j]) return false;
+        }
+    }
+    if (calibration.p1 != other.calibration.p1) return false;
+    if (calibration.p2 != other.calibration.p2) return false;
+    if (calibration.realLength != other.calibration.realLength) return false;
+    return true;
+}
+
 Session::Session() : path_to_img("/home/alexandr/WorkSpace/GitHub/MeasureTool/images/Original.png") {
     orig_img = cv::imread(path_to_img.toStdString());
     if (!orig_img.empty() && std::min(orig_img.cols, orig_img.rows) < 1000)
@@ -178,6 +197,20 @@ void Session::delAllObjects(){
     lines.clear();
     polygons.clear();
     calibration = Calibration{};
+}
+
+SessionState Session::snapshot() const {
+    SessionState st;
+    st.lines = lines;
+    st.polygons = polygons;
+    st.calibration = calibration;
+    return st;
+}
+
+void Session::restoreState(const SessionState& state) {
+    lines = state.lines;
+    polygons = state.polygons;
+    calibration = state.calibration;
 }
 
 void Session::moveCalibrationPoint(int pointIdx, QPointF pos) {

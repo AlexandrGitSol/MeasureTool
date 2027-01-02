@@ -1,6 +1,10 @@
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
 #include <QTimer>
+#include <QUndoStack>
+#include <QUndoCommand>
+#include <QMenuBar>
+#include <QMenu>
 
 QImage cvMatToQImage(const cv::Mat& mat) {
     if (mat.empty()) return QImage();
@@ -20,6 +24,28 @@ QImage cvMatToQImage(const cv::Mat& mat) {
     return QImage();
 }
 
+class SessionSnapshotCommand : public QUndoCommand
+{
+public:
+    SessionSnapshotCommand(Session* session,
+                           const SessionState& before,
+                           const SessionState& after,
+                           const QString& text)
+        : QUndoCommand(text)
+        , m_session(session)
+        , m_before(before)
+        , m_after(after)
+    {}
+
+    void undo() override { m_session->restoreState(m_before); }
+    void redo() override { m_session->restoreState(m_after); }
+
+private:
+    Session* m_session;
+    SessionState m_before;
+    SessionState m_after;
+};
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -29,7 +55,10 @@ MainWindow::MainWindow(QWidget *parent)
     ui->setupUi(this);
     setWindowTitle("Measure Tool");
     graphicsView = ui->graphicsView;
+    m_undoStack = new QUndoStack(this);
+
     setupUI();
+    setupMenus();
     connectSignals();
 
     scene = new QGraphicsScene(this);
@@ -41,18 +70,16 @@ MainWindow::MainWindow(QWidget *parent)
     m_pixmapItem = scene->addPixmap(QPixmap());
     m_pixmapItem->setZValue(0);
 
-    connect(ui->action, &QAction::triggered, this, &MainWindow::onOpenFile);
-    connect(ui->action_4, &QAction::triggered, this, &MainWindow::onSaveFile);
-    connect(ui->action_3, &QAction::triggered, this, &MainWindow::onSaveSession);
-    connect(ui->action_2, &QAction::triggered, this, &MainWindow::onLoadSession);
     connect(ui->pushButton_4, &QPushButton::clicked, this, &MainWindow::onDeleteLine);
     connect(ui->listWidget, &QListWidget::itemSelectionChanged, this, &MainWindow::onSelectedLine);
     connect(scene, &QGraphicsScene::selectionChanged, this, &MainWindow::onSceneSelectionChanged);
 
     ui->listWidget->setSelectionMode(QAbstractItemView::ExtendedSelection);
 
-    auto *delShortcut = new QShortcut(QKeySequence::Delete, this);
-    connect(delShortcut, &QShortcut::activated, this, &MainWindow::onDeleteLine);
+    connect(m_undoStack, &QUndoStack::indexChanged, this, [this](int){
+        updateAnnotations();
+        updateListWidget();
+    });
 
     this->updateView();
     applyCanvasProportions();
@@ -82,6 +109,75 @@ void MainWindow::applyCanvasProportions()
     if (currentCanvas >= minCanvas) return;
 
     ui->splitter->setSizes({minCanvas, total - minCanvas});
+}
+
+void MainWindow::setupMenus()
+{
+    QMenuBar *mb = menuBar();
+
+    // === Файл ===
+    QMenu *fileMenu = mb->addMenu("Файл");
+    {
+        QAction *actOpen = fileMenu->addAction("Открыть…");
+        actOpen->setShortcut(QKeySequence("Ctrl+O"));
+        connect(actOpen, &QAction::triggered, this, &MainWindow::onOpenFile);
+
+        QAction *actSaveImg = fileMenu->addAction("Сохранить изображение");
+        connect(actSaveImg, &QAction::triggered, this, &MainWindow::onSaveFile);
+
+        QAction *actSaveSession = fileMenu->addAction("Сохранить сессию");
+        connect(actSaveSession, &QAction::triggered, this, &MainWindow::onSaveSession);
+
+        QAction *actLoadSession = fileMenu->addAction("Загрузить сессию");
+        connect(actLoadSession, &QAction::triggered, this, &MainWindow::onLoadSession);
+    }
+
+    // === Правка ===
+    QMenu *editMenu = mb->addMenu("Правка");
+    {
+        m_undoAction = editMenu->addAction("Отменить");
+        m_undoAction->setShortcut(QKeySequence("Ctrl+Z"));
+        m_undoAction->setEnabled(false);
+        connect(m_undoAction, &QAction::triggered, m_undoStack, &QUndoStack::undo);
+        connect(m_undoStack, &QUndoStack::canUndoChanged, m_undoAction, &QAction::setEnabled);
+
+        m_redoAction = editMenu->addAction("Повторить");
+        m_redoAction->setShortcuts({QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")});
+        m_redoAction->setEnabled(false);
+        connect(m_redoAction, &QAction::triggered, m_undoStack, &QUndoStack::redo);
+        connect(m_undoStack, &QUndoStack::canRedoChanged, m_redoAction, &QAction::setEnabled);
+
+        editMenu->addSeparator();
+
+        QAction *actDelete = editMenu->addAction("Удалить");
+        actDelete->setShortcut(QKeySequence::Delete);
+        connect(actDelete, &QAction::triggered, this, &MainWindow::onDeleteLine);
+
+        QAction *actDeleteAll = editMenu->addAction("Удалить всё");
+        connect(actDeleteAll, &QAction::triggered, this, &MainWindow::on_deleteAll_clicked);
+
+        editMenu->addSeparator();
+
+        QAction *actSelectAll = editMenu->addAction("Выделить всё");
+        actSelectAll->setShortcut(QKeySequence("Ctrl+A"));
+        connect(actSelectAll, &QAction::triggered, this, &MainWindow::onSelectAll);
+    }
+
+    // === Вид ===
+    QMenu *viewMenu = mb->addMenu("Вид");
+    {
+        m_objectsPanelAction = viewMenu->addAction("Панель объектов");
+        m_objectsPanelAction->setCheckable(true);
+        m_objectsPanelAction->setChecked(true);
+        connect(m_objectsPanelAction, &QAction::toggled, this, &MainWindow::onToggleObjectsPanel);
+    }
+}
+
+void MainWindow::pushSnapshot(const SessionState& before, const QString& text)
+{
+    SessionState after = session.snapshot();
+    if (before == after) return;
+    m_undoStack->push(new SessionSnapshotCommand(&session, before, after, text));
 }
 
 void MainWindow::updateView(){
@@ -166,7 +262,6 @@ void MainWindow::updateAnnotations()
     }
 
     m_syncing = prev;
-viewport_dummy:; // (no-op label removed below)
 }
 
 void MainWindow::onOpenFile() {
@@ -183,6 +278,7 @@ void MainWindow::onOpenFile() {
                              "Не удалось загрузить изображение:\n" + path);
         return;
     }
+    m_undoStack->clear();
     graphicsView->setMode(GraphicsView::Select);
     updateView();
     updateListWidget();
@@ -262,6 +358,7 @@ void MainWindow::onLoadSession() {
                              "Проверьте, что JSON корректен, а изображение по пути из него доступно.");
         return;
     }
+    m_undoStack->clear();
     graphicsView->setMode(GraphicsView::Select);
     updateView();
     updateListWidget();
@@ -301,6 +398,8 @@ void MainWindow::connectSignals()
             this, &MainWindow::onCalibrationCreated);
     connect(graphicsView, &GraphicsView::lineCreated,
             this, &MainWindow::onLineCreated);
+    connect(graphicsView, &GraphicsView::pointDragStarted,
+            this, &MainWindow::onPointDragStarted);
     connect(graphicsView, &GraphicsView::pointDragged,
             this, &MainWindow::onPointDragged);
     connect(graphicsView, &GraphicsView::pointDragFinished,
@@ -338,9 +437,9 @@ void MainWindow::onDeleteLine(){
 
     if (indices.isEmpty()) return;
 
+    SessionState before = session.snapshot();
     session.delObjects(indices);
-    updateListWidget();
-    updateAnnotations();
+    pushSnapshot(before, "Удалить");
 }
 
 void MainWindow::onSelectedLine(){
@@ -420,9 +519,9 @@ void MainWindow::updateListWidget(){
 
 void MainWindow::on_deleteAll_clicked()
 {
+    SessionState before = session.snapshot();
     session.delAllObjects();
-    updateListWidget();
-    updateAnnotations();
+    pushSnapshot(before, "Удалить всё");
 }
 
 void MainWindow::on_polygonMode_clicked()
@@ -434,24 +533,30 @@ void MainWindow::onMeasurementCreated(const QString& type, double value,
                                       const QVector<QPointF>& points)
 {
     if (type == "Polygon") {
+        SessionState before = session.snapshot();
         session.addPolygon(points);
-        updateAnnotations();
-        updateListWidget();
+        pushSnapshot(before, "Полигон");
     }
 }
 
 void MainWindow::onCalibrationCreated(const QPointF& p1, const QPointF& p2, double realLength)
 {
+    SessionState before = session.snapshot();
     session.addCalibration(p1, p2, realLength);
-    updateAnnotations();
-    updateListWidget();
+    pushSnapshot(before, "Калибровка");
 }
 
 void MainWindow::onLineCreated(const QPointF& p1, const QPointF& p2)
 {
+    SessionState before = session.snapshot();
     session.addLine(p1, p2);
-    updateAnnotations();
-    updateListWidget();
+    pushSnapshot(before, "Линия");
+}
+
+void MainWindow::onPointDragStarted(QGraphicsItem*, int)
+{
+    m_dragSnapshotBefore = session.snapshot();
+    m_dragHasSnapshot = true;
 }
 
 void MainWindow::onPointDragged(QGraphicsItem* owner, int pointIdx, const QPointF& pos)
@@ -472,5 +577,22 @@ void MainWindow::onPointDragged(QGraphicsItem* owner, int pointIdx, const QPoint
 
 void MainWindow::onPointDragFinished()
 {
-    updateListWidget();
+    if (m_dragHasSnapshot) {
+        m_dragHasSnapshot = false;
+        pushSnapshot(m_dragSnapshotBefore, "Перемещение точки");
+    }
+}
+
+void MainWindow::onSelectAll()
+{
+    if (!scene) return;
+    for (QGraphicsItem* item : scene->items()) {
+        if (item->flags() & QGraphicsItem::ItemIsSelectable)
+            item->setSelected(true);
+    }
+}
+
+void MainWindow::onToggleObjectsPanel(bool visible)
+{
+    ui->groupBox->setVisible(visible);
 }
